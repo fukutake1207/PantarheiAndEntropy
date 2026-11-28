@@ -258,6 +258,7 @@ const particleMat = new THREE.ShaderMaterial({
 });
 
 const particles = new THREE.Points(particleGeo, particleMat);
+particles.frustumCulled = false;
 scene.add(particles);
 
 // ============================================================
@@ -334,6 +335,7 @@ let isDirectorMode = true;
 let simTime = 0.0;
 let lastFrameMs = performance.now();
 let currentActId = "";
+let katexRendered = false;
 let mediaRecorder = null;
 let recordedChunks = [];
 
@@ -346,7 +348,7 @@ function formatTime(sec) {
 
 function updateStoryHUD(t) {
   const act = ACTS.find((a) => t >= a.start && t < a.end) || ACTS[ACTS.length - 1];
-  if (act.id !== currentActId) {
+  if (act.id !== currentActId || (!katexRendered && window.katex)) {
     currentActId = act.id;
     actBadge.textContent = act.badge;
     actTitle.textContent = act.title;
@@ -356,6 +358,7 @@ function updateStoryHUD(t) {
         throwOnError: false,
         displayMode: false
       });
+      katexRendered = true;
     } else {
       equationBox.textContent = act.latex;
     }

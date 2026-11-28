@@ -42,8 +42,9 @@ export class ProceduralAudioEngine {
     compressor.connect(this.mediaDest);
 
     // 簡易ステレオリバーブ（フィードバックディレイネットワーク）
-    this.reverbSend = this._createShimmerReverb();
-    this.reverbSend.connect(this.masterGain);
+    const reverb = this._createShimmerReverb();
+    this.reverbSend = reverb.input;
+    reverb.output.connect(this.masterGain);
 
     this._setupContinuousLayers();
     this.isInitialized = true;
@@ -76,7 +77,7 @@ export class ProceduralAudioEngine {
       pan.connect(merger);
     });
 
-    return merger;
+    return { input, output: merger };
   }
 
   _setupContinuousLayers() {
