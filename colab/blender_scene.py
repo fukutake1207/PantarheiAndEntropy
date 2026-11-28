@@ -1,8 +1,8 @@
 """
 Headless Blender 4.x (Cycles OptiX GPU) 用 3Dシネマティックシーン生成＆レンダリングスクリプト
-Panta rhei & Entropy — 1920x1080 60fps (全3600フレーム)
-実行例:
-  blender -b -P colab/blender_scene.py -- --output_dir /content/drive/MyDrive/PantaRhei/renders --samples 64
+深化コンセプト版：
+  - 単純なIcoSphere/TorusRingを廃し、波面ディスプレイスメント付き干渉シェルと多条対数螺旋リボン群を構築
+  - Act I -> II の宇宙スケール俯瞰＆時間膨張ダイブ・カメラ軌道に対応
 """
 
 import argparse
@@ -75,7 +75,7 @@ def setup_world():
 
     out = nodes.new("ShaderNodeOutputWorld")
     bg = nodes.new("ShaderNodeBackground")
-    bg.inputs["Color"].default_value = (0.004, 0.007, 0.018, 1.0)
+    bg.inputs["Color"].default_value = (0.003, 0.006, 0.015, 1.0)
     bg.inputs["Strength"].default_value = 1.0
     links.new(bg.outputs["Background"], out.inputs["Surface"])
 
@@ -94,36 +94,45 @@ def make_emissive_mat(name: str, color, strength: float):
     return mat
 
 
-def make_glass_resonance_mat(name: str):
+def make_interference_manifold_mat(name: str):
+    """Fresnel縁発光＋薄膜干渉風の有機的透過マテリアル"""
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    if bsdf:
-        bsdf.inputs["Base Color"].default_value = (0.4, 0.85, 1.0, 1.0)
-        bsdf.inputs["Roughness"].default_value = 0.08
-        bsdf.inputs["IOR"].default_value = 1.45
-        if "Transmission Weight" in bsdf.inputs:
-            bsdf.inputs["Transmission Weight"].default_value = 0.88
-        if "Emission Color" in bsdf.inputs:
-            bsdf.inputs["Emission Color"].default_value = (1.0, 0.78, 0.25, 1.0)
-            bsdf.inputs["Emission Strength"].default_value = 1.2
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    nodes.clear()
+
+    out = nodes.new("ShaderNodeOutputMaterial")
+    mix = nodes.new("ShaderNodeMixShader")
+    transp = nodes.new("ShaderNodeBsdfTransparent")
+    em = nodes.new("ShaderNodeEmission")
+    lw = nodes.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.28
+
+    em.inputs["Color"].default_value = (0.45, 0.88, 1.0, 1.0)
+    em.inputs["Strength"].default_value = 4.5
+
+    links.new(lw.outputs["Facing"], mix.inputs["Fac"])
+    links.new(transp.outputs["BSDF"], mix.inputs[1])
+    links.new(em.outputs["Emission"], mix.inputs[2])
+    links.new(mix.outputs["Shader"], out.inputs["Surface"])
     return mat
 
 
-def create_spiral_ribbon(name: str, mat, turns: float, max_r: float, sign: float = 1.0):
+def create_spiral_ribbon(name: str, mat, turns: float, max_r: float, bevel: float = 0.032, sign: float = 1.0):
     curve_data = bpy.data.curves.new(name=name, type="CURVE")
     curve_data.dimensions = "3D"
-    curve_data.bevel_depth = 0.045
+    curve_data.bevel_depth = bevel
     curve_data.bevel_resolution = 4
 
     spline = curve_data.splines.new("NURBS")
-    n_pts = 160
+    n_pts = 180
     spline.points.add(n_pts - 1)
     for i in range(n_pts):
         u = i / (n_pts - 1)
         theta = sign * u * turns * 2.0 * math.pi
-        r = 0.4 + u * max_r
-        z = math.sin(u * math.pi * 3.0) * 0.65 * (1.0 - u * 0.4)
+        r = 0.45 + (u ** 0.85) * max_r
+        z = math.sin(u * math.pi * 3.5) * 0.72 * (1.0 - u * 0.35)
         spline.points[i].co = (math.cos(theta) * r, math.sin(theta) * r, z, 1.0)
     spline.use_endpoint_u = True
 
@@ -136,45 +145,50 @@ def create_spiral_ribbon(name: str, mat, turns: float, max_r: float, sign: float
 def build_scene(total_frames: int, fps: int):
     setup_world()
 
-    mat_cyan = make_emissive_mat("MatCyanVortex", (0.15, 0.72, 1.0), 6.5)
-    mat_gold = make_emissive_mat("MatGoldVortex", (1.0, 0.72, 0.18), 7.5)
-    mat_glass = make_glass_resonance_mat("MatResonanceGlass")
+    mat_cyan = make_emissive_mat("MatCyanVortex", (0.14, 0.72, 1.0), 5.5)
+    mat_gold = make_emissive_mat("MatGoldVortex", (1.0, 0.74, 0.20), 6.5)
+    mat_manifold = make_interference_manifold_mat("MatInterferenceManifold")
 
-    # 渦 X（必然としての渦）
+    # 渦 X（必然としての渦：6本の対数螺旋リボン）
     vortex_x = bpy.data.objects.new("VortexX_Root", None)
     bpy.context.collection.objects.link(vortex_x)
-    for arm in range(3):
-        rib = create_spiral_ribbon(f"VortexX_Arm_{arm}", mat_cyan, turns=3.2, max_r=6.8, sign=1.0)
+    for arm in range(6):
+        rib = create_spiral_ribbon(f"VortexX_Arm_{arm}", mat_cyan, turns=3.4, max_r=7.2, bevel=0.028, sign=1.0)
         rib.parent = vortex_x
-        rib.rotation_z = arm * (2.0 * math.pi / 3.0)
+        rib.rotation_z = arm * (2.0 * math.pi / 6.0)
 
     # 渦 Y（奇跡としての出会い）
     vortex_y = bpy.data.objects.new("VortexY_Root", None)
     bpy.context.collection.objects.link(vortex_y)
-    for arm in range(2):
-        rib = create_spiral_ribbon(f"VortexY_Arm_{arm}", mat_gold, turns=2.6, max_r=5.2, sign=-1.0)
+    for arm in range(4):
+        rib = create_spiral_ribbon(f"VortexY_Arm_{arm}", mat_gold, turns=2.8, max_r=5.6, bevel=0.026, sign=-1.0)
         rib.parent = vortex_y
-        rib.rotation_z = arm * math.pi
-    vortex_y.rotation_x = 0.48
+        rib.rotation_z = arm * (2.0 * math.pi / 4.0)
+    vortex_y.rotation_x = 0.52
 
-    # Act II 干渉ポリゴン（正二十面体結晶）
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1.8, location=(0, 0, 0))
-    ico = bpy.context.active_object
-    ico.name = "ResonanceCrystal"
-    ico.data.materials.append(mat_glass)
+    # Act II 有機的干渉波動マニフォールド（球にWaveモディファイアで波打つ光膜を形成）
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=64, radius=2.3, location=(0, 0, 0))
+    manifold = bpy.context.active_object
+    manifold.name = "InterferenceManifold"
+    manifold.data.materials.append(mat_manifold)
+    wave_mod = manifold.modifiers.new(name="InterferenceWave", type="WAVE")
+    wave_mod.height = 0.42
+    wave_mod.width = 1.35
+    wave_mod.speed = 0.25
 
-    # Act III 共鳴の痕跡リング
-    bpy.ops.mesh.primitive_torus_add(major_radius=3.8, minor_radius=0.04, location=(0, 0, 0))
-    trace_ring = bpy.context.active_object
-    trace_ring.name = "TraceRing"
-    trace_ring.data.materials.append(mat_gold)
+    # Act III Xの内部に織り込まれる黄金の共鳴螺旋リボン群（単純な輪ではなく対数螺旋）
+    trace_root = bpy.data.objects.new("TraceSpirals_Root", None)
+    bpy.context.collection.objects.link(trace_root)
+    for arm in range(6):
+        t_rib = create_spiral_ribbon(f"TraceSpiral_{arm}", mat_gold, turns=3.0, max_r=6.8, bevel=0.018, sign=1.0)
+        t_rib.parent = trace_root
+        t_rib.rotation_z = arm * (2.0 * math.pi / 6.0) + 0.25
 
-    # カメラとターゲット
     cam_target = bpy.data.objects.new("CamTarget", None)
     bpy.context.collection.objects.link(cam_target)
 
     cam_data = bpy.data.cameras.new("CinemaCam")
-    cam_data.lens = 38.0
+    cam_data.lens = 36.0
     cam_data.dof.use_dof = True
     cam_data.dof.focus_object = cam_target
     cam_data.dof.aperture_fstop = 2.8
@@ -187,52 +201,54 @@ def build_scene(total_frames: int, fps: int):
     track.up_axis = "UP_Y"
     bpy.context.scene.camera = cam
 
-    # キーフレームアニメーション
     for f in range(1, total_frames + 1, 12):
         t = (f - 1) / fps
-        vortex_x.rotation_z = t * 0.45
+        vortex_x.rotation_z = t * 0.42
         vortex_x.scale = (min(1.0, t / 12.0),) * 3
         vortex_x.keyframe_insert(data_path="rotation_z", frame=f)
         vortex_x.keyframe_insert(data_path="scale", frame=f)
 
-        # Yの接近と離脱
-        if t < 16.0:
-            y_pos = Vector((22.0, -10.0, 5.0))
+        if t < 18.0:
+            y_pos = Vector((26.0, -12.0, 5.5))
             y_scale = 0.05
-        elif t < 38.0:
-            u = (t - 16.0) / 22.0
-            y_pos = Vector((22.0 * (1.0 - u), -10.0 * (1.0 - u), 5.0 * (1.0 - u)))
+        elif t < 41.0:
+            u = min(1.0, (t - 18.0) / 10.0)
+            y_pos = Vector((26.0 * (1.0 - u) + math.cos(t * 0.4) * 3.8 * u, -12.0 * (1.0 - u) + math.sin(t * 0.4) * 3.8 * u, 5.5 * (1.0 - u)))
             y_scale = 1.0
         else:
-            u = (t - 38.0) / 22.0
-            y_pos = Vector((-24.0 * u, 12.0 * u, 6.0 * u))
+            u = min(1.0, (t - 41.0) / 10.0)
+            y_pos = Vector((26.0 * u, 12.0 * u, 6.0 * u))
             y_scale = max(0.01, 1.0 - u)
 
         vortex_y.location = y_pos
-        vortex_y.rotation_z = -t * 0.55
+        vortex_y.rotation_z = -t * 0.52
         vortex_y.scale = (y_scale,) * 3
         vortex_y.keyframe_insert(data_path="location", frame=f)
         vortex_y.keyframe_insert(data_path="rotation_z", frame=f)
         vortex_y.keyframe_insert(data_path="scale", frame=f)
 
-        # 干渉結晶
-        enc = max(0.0, math.sin(max(0.0, min(1.0, (t - 20.0) / 22.0)) * math.pi))
-        ico.scale = (0.01 + enc * 1.25,) * 3
-        ico.rotation_euler = (t * 0.3, t * 0.45, 0.0)
-        ico.keyframe_insert(data_path="scale", frame=f)
-        ico.keyframe_insert(data_path="rotation_euler", frame=f)
+        enc = max(0.0, math.sin(max(0.0, min(1.0, (t - 22.0) / 19.0)) * math.pi))
+        manifold.scale = (0.01 + enc * 1.15,) * 3
+        manifold.rotation_euler = (t * 0.25, t * 0.35, 0.0)
+        manifold.keyframe_insert(data_path="scale", frame=f)
+        manifold.keyframe_insert(data_path="rotation_euler", frame=f)
 
-        # 痕跡リング
-        tr = max(0.01, min(1.0, (t - 34.0) / 10.0))
-        trace_ring.scale = (tr, tr, tr)
-        trace_ring.rotation_z = t * 0.25
-        trace_ring.keyframe_insert(data_path="scale", frame=f)
-        trace_ring.keyframe_insert(data_path="rotation_z", frame=f)
+        tr = max(0.01, min(1.0, (t - 34.0) / 12.0))
+        trace_root.scale = (tr, tr, tr)
+        trace_root.rotation_z = t * 0.42
+        trace_root.keyframe_insert(data_path="scale", frame=f)
+        trace_root.keyframe_insert(data_path="rotation_z", frame=f)
 
-        # カメラ軌道
+        # 宇宙スケール俯瞰 (18-21.5s) -> 時間膨張ダイブ (21.5-24.5s)
+        if 18.0 <= t < 21.5:
+            dist = 20.0 + ((t - 18.0) / 3.5) * 40.0
+        elif 21.5 <= t < 24.5:
+            dist = 60.0 - ((t - 21.5) / 3.0) * 45.0
+        else:
+            dist = 18.0 - 4.0 * enc + max(0.0, (t - 46.0) * 0.7)
+
         ang = t * 0.07
-        dist = 20.0 - 5.0 * enc + max(0.0, (t - 42.0) * 0.35)
-        cam.location = (math.sin(ang) * dist, -math.cos(ang) * dist, 7.5 + math.sin(t * 0.1) * 2.5)
+        cam.location = (math.sin(ang) * dist, -math.cos(ang) * dist, 7.5 + dist * 0.25)
         cam.keyframe_insert(data_path="location", frame=f)
 
 

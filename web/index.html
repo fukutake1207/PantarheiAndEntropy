@@ -23,7 +23,10 @@
     <div id="cinema-frame">
       <canvas id="gl-canvas"></canvas>
 
-      <!-- シネマティック・レターボックスとビネット -->
+      <!-- 遷移時の時間膨張・光呼吸オーバーレイ -->
+      <div id="cinema-veil"></div>
+
+      <!-- シネマティック・ビネット -->
       <div class="vignette"></div>
 
       <!-- タイトル / 開始オーバーレイ -->
@@ -31,7 +34,7 @@
         <div class="intro-content">
           <p class="eyebrow">NON-EQUILIBRIUM THERMODYNAMICS &amp; INFORMATION THEORY</p>
           <h1>Panta rhei &amp; Entropy</h1>
-          <p class="subtitle">万物は流転し、エントロピーが増大する宇宙の中で——<br />必然としての渦、奇跡としての出会い、そして消えない共鳴の痕跡。</p>
+          <p class="subtitle">万物は流転し、エントロピーが増大する宇宙の川の中で——<br />必然としての渦、奇跡としての出会い、そして流れの中に刻まれる共鳴の痕跡。</p>
           <button id="btn-start" class="btn-primary">
             <span class="play-icon">▶</span> 体験を開始 / Play Experience (60s)
           </button>
@@ -75,8 +78,10 @@
           <input id="timeline-slider" type="range" min="0" max="60" step="0.05" value="0" />
           <div class="act-markers">
             <button class="act-jump" data-time="4">Act I: 渦</button>
-            <button class="act-jump" data-time="20">Act II: 出会い</button>
-            <button class="act-jump" data-time="42">Act III: 痕跡</button>
+            <button class="act-jump" data-time="18.5">I→II: 宇宙俯瞰</button>
+            <button class="act-jump" data-time="26">Act II: 出会い</button>
+            <button class="act-jump" data-time="41.5">II→III: 別離</button>
+            <button class="act-jump" data-time="48">Act III: 痕跡</button>
           </div>
         </div>
 
