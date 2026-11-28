@@ -1,0 +1,28 @@
+# 出力・レンダリング・一時ファイル
+output/
+renders/
+*.mp4
+*.webm
+*.exr
+*.ply
+*.obj
+*.glb
+*.blend
+*.blend1
+*.wav
+
+# 音響（軽量プレビューMP3のみ管理し、無圧縮WAVは除外）
+!assets/audio/panta_rhei_ost.mp3
+
+# Python / Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

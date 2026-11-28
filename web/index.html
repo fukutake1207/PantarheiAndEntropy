@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panta rhei &amp; Entropy — Interactive 3D Experience</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Noto+Serif+JP:wght@300;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="stage-wrapper">
+    <div id="cinema-frame">
+      <canvas id="gl-canvas"></canvas>
+
+      <!-- シネマティック・レターボックスとビネット -->
+      <div class="vignette"></div>
+
+      <!-- タイトル / 開始オーバーレイ -->
+      <div id="intro-overlay" class="overlay active">
+        <div class="intro-content">
+          <p class="eyebrow">NON-EQUILIBRIUM THERMODYNAMICS &amp; INFORMATION THEORY</p>
+          <h1>Panta rhei &amp; Entropy</h1>
+          <p class="subtitle">万物は流転し、エントロピーが増大する宇宙の中で——<br />必然としての渦、奇跡としての出会い、そして消えない共鳴の痕跡。</p>
+          <button id="btn-start" class="btn-primary">
+            <span class="play-icon">▶</span> 体験を開始 / Play Experience (60s)
+          </button>
+          <p class="hint">※ Web Audio APIによる空間音響が再生されます（ヘッドホン推奨）</p>
+        </div>
+      </div>
+
+      <!-- 数式・幕タイトル HUD -->
+      <div id="story-hud" class="hidden">
+        <div id="act-badge">PROLOGUE</div>
+        <h2 id="act-title">Panta rhei &amp; Entropy</h2>
+        <div id="equation-box"></div>
+        <p id="act-caption"></p>
+      </div>
+
+      <!-- リアルタイム物理メトリクス -->
+      <div id="metrics-hud" class="hidden">
+        <div class="metric-item">
+          <span class="metric-label">S<sub>universe</sub></span>
+          <div class="metric-bar"><div id="bar-suniv" class="metric-fill crimson"></div></div>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">dS<sub>local</sub>/dt</span>
+          <div class="metric-bar"><div id="bar-slocal" class="metric-fill cyan"></div></div>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">I(X; Y)</span>
+          <div class="metric-bar"><div id="bar-mutual" class="metric-fill gold"></div></div>
+        </div>
+      </div>
+
+      <!-- コントロールバー -->
+      <div id="controls-bar" class="hidden">
+        <div class="controls-left">
+          <button id="btn-play-pause" class="ctrl-btn" title="再生 / 一時停止">⏸</button>
+          <button id="btn-restart" class="ctrl-btn" title="最初から再生">↺</button>
+          <span id="time-display">00:00 / 01:00</span>
+        </div>
+
+        <div class="timeline-wrap">
+          <input id="timeline-slider" type="range" min="0" max="60" step="0.05" value="0" />
+          <div class="act-markers">
+            <button class="act-jump" data-time="4">Act I: 渦</button>
+            <button class="act-jump" data-time="20">Act II: 出会い</button>
+            <button class="act-jump" data-time="42">Act III: 痕跡</button>
+          </div>
+        </div>
+
+        <div class="controls-right">
+          <button id="btn-camera-mode" class="ctrl-btn text-btn" title="カメラモード切替">🎥 Director</button>
+          <button id="btn-mute" class="ctrl-btn" title="ミュート切替">🔊</button>
+          <button id="btn-record" class="ctrl-btn text-btn" title="16:9 WebM動画として録画">⏺ Rec WebM</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
