@@ -3,6 +3,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { ProceduralAudioEngine } from "./audio.js";
 
 const DURATION = 180.0;
@@ -43,7 +44,7 @@ const timelineSlider = document.getElementById("timeline-slider");
 const timeDisplay = document.getElementById("time-display");
 
 // ============================================================
-// 3層タイポグラフィ・キュー（メタ表記を完全撤廃し、原案数式を端正に提示）
+// 3層タイポグラフィ・キュー（数式と3D空間の色彩シンクロ版）
 // ============================================================
 const UPPER_CUES = [
   {
@@ -51,21 +52,21 @@ const UPPER_CUES = [
     start: 24.5,
     end: 32.5,
     title: "1. 必然としての渦",
-    latex: String.raw`\frac{dS_{\text{local}}}{dt} = \frac{d_i S}{dt} + \frac{d_e S}{dt} \le 0 \quad \left(\text{ただし } \frac{d_i S}{dt} \ge 0,\; \frac{dS_{\text{universe}}}{dt} > 0\right)`
+    latex: String.raw`\color{#7dd3fc}{\frac{dS_{\text{local}}}{dt}} = \frac{d_i S}{dt} + \color{#fda4af}{\frac{d_e S}{dt}} \le 0 \quad \left(\text{ただし } \frac{d_i S}{dt} \ge 0,\; \color{#fda4af}{\frac{dS_{\text{universe}}}{dt}} > 0\right)`
   },
   {
     id: "act2_eq",
     start: 76.5,
     end: 84.5,
     title: "2. 奇跡としての出会い",
-    latex: String.raw`\int_{t_0}^{t_0+\Delta t} I(X(t); Y(t))\,dt > 0`
+    latex: String.raw`\int_{t_0}^{t_0+\Delta t} I(\color{#7dd3fc}{X(t)}; \color{#fcd34d}{Y(t)})\,dt > 0`
   },
   {
     id: "act3_eq",
     start: 136.5,
     end: 145.5,
     title: "3. 共鳴の痕跡",
-    latex: String.raw`I(X(t); Y[t_0, t_0 + \Delta t]) > 0 \quad (t > t_0 + \Delta t)`
+    latex: String.raw`I(\color{#7dd3fc}{X(t)}; \color{#fcd34d}{Y[t_0, t_0 + \Delta t]}) > 0 \quad (t > t_0 + \Delta t)`
   }
 ];
 
@@ -110,7 +111,7 @@ const LOWER_CUES = [
     id: "pro_arrow",
     start: 12.5,
     end: 22.5,
-    latex: String.raw`\frac{dS_{\text{universe}}}{dt} > 0`,
+    latex: String.raw`\frac{d\color{#fda4af}{S_{\text{universe}}}}{dt} > 0`,
     caption: "万物は流転し、<br>宇宙は絶えず無秩序へと向かう。"
   },
   {
@@ -145,7 +146,7 @@ const LOWER_CUES = [
     id: "act2_echo",
     start: 109.0,
     end: 117.0,
-    latex: String.raw`\int_{t_0}^{t_0+\Delta t} I(X(t); Y(t))\,dt > 0`,
+    latex: String.raw`\int_{t_0}^{t_0+\Delta t} I(\color{#7dd3fc}{X(t)}; \color{#fcd34d}{Y(t)})\,dt > 0`,
     caption: ""
   },
   {
@@ -198,6 +199,46 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(1280, 720), 0.52, 0.55, 0.28);
 composer.addPass(bloomPass);
+
+// 35mm映画フィルムグレイン＋周辺光学色収差ポストプロセス
+const filmOpticsPass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uGrain: { value: 0.022 },
+    uChroma: { value: 0.0005 }
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uGrain;
+    uniform float uChroma;
+    varying vec2 vUv;
+
+    void main() {
+      vec2 offset = vUv - vec2(0.5);
+      float r2 = dot(offset, offset);
+      vec2 dir = offset * uChroma * (r2 * 3.2);
+
+      float r = texture2D(tDiffuse, clamp(vUv + dir, 0.0, 1.0)).r;
+      float g = texture2D(tDiffuse, vUv).g;
+      float b = texture2D(tDiffuse, clamp(vUv - dir, 0.0, 1.0)).b;
+      vec3 col = vec3(r, g, b);
+
+      float noise = fract(sin(dot(vUv * 1000.0 + fract(uTime) * 113.0, vec2(12.9898, 78.233))) * 43758.5453);
+      col += (noise - 0.5) * uGrain;
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+    }
+  `
+});
+composer.addPass(filmOpticsPass);
 
 function resizeRenderer() {
   const w = frameEl.clientWidth;
@@ -271,7 +312,7 @@ const sharedUniforms = {
 };
 
 // ============================================================
-// システムA：85,000粒子 統合GPU流体（川・渦X・渦Y・遠景渦・排熱）
+// システムA：85,000粒子 統合GPU流体（流跡線・18個の他者のミニ渦）
 // ============================================================
 const particleGeo = new THREE.BufferGeometry();
 const roles = new Float32Array(PARTICLE_COUNT);
@@ -312,31 +353,33 @@ const particleMat = new THREE.ShaderMaterial({
 
     varying vec3 vColor;
     varying float vAlpha;
+    varying vec2 vDir;
+    varying float vStretch;
 
-    void main() {
-      float s1 = aSeed.x;
-      float ang0 = aSeed.y;
-      float s3 = aSeed.z;
-      float s4 = aSeed.w;
+    vec3 evalParticlePos(float tFlow, float role, vec4 sd, out vec3 outCol, out float outAlpha, out float outSize) {
+      float s1 = sd.x;
+      float ang0 = sd.y;
+      float s3 = sd.z;
+      float s4 = sd.w;
 
       vec3 pos = vec3(0.0);
-      vec3 col = vec3(0.2, 0.7, 1.0);
-      float alpha = 0.0;
-      float pSize = 2.0;
+      outCol = vec3(0.2, 0.7, 1.0);
+      outAlpha = 0.0;
+      outSize = 2.0;
 
-      if (aRole < 0.5) {
+      if (role < 0.5) {
         // --- 0: エントロピーの川から渦Xへ巻き込まれ流れ去る流転粒子 ---
-        float life = fract(s1 + uFlowTime * (0.042 + 0.028 * s4));
+        float life = fract(s1 + tFlow * (0.042 + 0.028 * s4));
         float riverX = (life - 0.5) * 58.0;
-        float riverY = (s3 - 0.5) * 8.5 + sin(riverX * 0.13 + uFlowTime * 0.35 + s4 * 6.28) * 1.4;
+        float riverY = (s3 - 0.5) * 8.5 + sin(riverX * 0.13 + tFlow * 0.35 + s4 * 6.28) * 1.4;
         float riverZ = (s4 - 0.5) * 18.0 + cos(riverX * 0.10 + ang0) * 1.6;
         vec3 riverPos = vec3(riverX, riverY, riverZ);
 
         float capture = exp(-pow((life - 0.5) * 3.3, 2.0)) * uOrderX;
         float rVortex = 0.65 + pow(s3, 0.72) * 7.8;
         float spin = (1.50 - 0.11 * rVortex);
-        float theta = ang0 + uFlowTime * spin + rVortex * 0.72;
-        float vHeight = (s4 - 0.5) * (1.2 + 0.22 * rVortex) + sin(theta * 2.0 + uFlowTime) * 0.26;
+        float theta = ang0 + tFlow * spin + rVortex * 0.72;
+        float vHeight = (s4 - 0.5) * (1.2 + 0.22 * rVortex) + sin(theta * 2.0 + tFlow) * 0.26;
 
         vec3 toY = uCenterY - uCenterX;
         vec3 dipolePull = toY * (0.14 * uRelSize * exp(-rVortex * 0.22));
@@ -348,32 +391,31 @@ const particleMat = new THREE.ShaderMaterial({
         vec3 cyanCol = mix(vec3(0.08, 0.56, 0.96), vec3(0.45, 0.90, 1.0), 1.0 - s3);
         vec3 goldTrace = vec3(1.0, 0.76, 0.24);
 
-        float standingWave = sin(theta * 3.0 - rVortex * 1.6 + uFlowTime * 2.0) * 0.5 + 0.5;
+        float standingWave = sin(theta * 3.0 - rVortex * 1.6 + tFlow * 2.0) * 0.5 + 0.5;
         float crest = smoothstep(0.58, 0.96, standingWave) * capture;
 
-        col = mix(riverCol, cyanCol, capture);
-        col = mix(col, goldTrace, uTrace * crest * 0.85);
+        outCol = mix(riverCol, cyanCol, capture);
+        outCol = mix(outCol, goldTrace, uTrace * crest * 0.85);
 
-        alpha = mix(0.16, 0.72, capture) * (1.0 - 0.25 * s3);
-        pSize = mix(1.4, 2.6, capture) + uTrace * crest * 1.3;
+        outAlpha = mix(0.16, 0.72, capture) * (1.0 - 0.25 * s3);
+        outSize = mix(1.4, 2.6, capture) + uTrace * crest * 1.3;
       }
-      else if (aRole < 1.5) {
+      else if (role < 1.5) {
         // --- 1: 渦 Y ＆ 双極子流体ブリッジ ---
         float rY = 0.5 + pow(s1, 0.74) * 6.0;
-        float thetaY = -ang0 - uFlowTime * (1.70 - 0.13 * rY) - rY * 0.78;
+        float thetaY = -ang0 - tFlow * (1.70 - 0.13 * rY) - rY * 0.78;
 
         float tilt = 0.52;
         vec3 localY = vec3(cos(thetaY) * rY, (s3 - 0.5) * 1.3 + sin(thetaY * 2.0) * 0.25, sin(thetaY) * rY);
         float cy = cos(tilt), sy = sin(tilt);
         localY.yz = mat2(cy, -sy, sy, cy) * localY.yz;
 
-        // 外縁から順にほどけて下流へ霧散する
         float edgeRelease = smoothstep(0.0, 1.0, uParting * (0.6 + 0.8 * s1));
         float dissolve = edgeRelease * (3.5 + s1 * 22.0);
         vec3 dissolveDrift = vec3(dissolve * 1.25, (s3 - 0.5) * dissolve * 0.55, (s4 - 0.5) * dissolve * 0.75);
 
         float isBridge = step(0.68, s4) * uRelSize;
-        float bridgeU = fract(s1 + uFlowTime * 0.34);
+        float bridgeU = fract(s1 + tFlow * 0.34);
         float archScale = 0.25 + 1.45 * uRelSize;
         vec3 bridgePos = mix(uCenterX, uCenterY, bridgeU) + vec3(
           sin(bridgeU * 6.28 + ang0) * archScale,
@@ -384,52 +426,119 @@ const particleMat = new THREE.ShaderMaterial({
         pos = mix(uCenterY + localY + dissolveDrift, bridgePos, isBridge);
         vec3 goldCol = mix(vec3(1.0, 0.48, 0.12), vec3(1.0, 0.88, 0.44), 1.0 - s1);
         vec3 bridgeCol = mix(vec3(0.40, 0.90, 1.0), vec3(1.0, 0.84, 0.38), bridgeU);
-        col = mix(goldCol, bridgeCol, isBridge);
+        outCol = mix(goldCol, bridgeCol, isBridge);
 
-        alpha = uYPresence * mix(0.72, 0.08, edgeRelease) * (1.0 - 0.3 * s1);
-        pSize = mix(1.7, 2.8, 1.0 - s1);
+        outAlpha = uYPresence * mix(0.72, 0.08, edgeRelease) * (1.0 - 0.3 * s1);
+        outSize = mix(1.7, 2.8, 1.0 - s1);
       }
-      else if (aRole < 2.5) {
-        // --- 2: 広大な宇宙に点在する無数の遠い光 ---
-        float rad = 22.0 + s1 * 78.0;
-        float phi = ang0;
-        float elev = (s3 - 0.5) * 50.0;
-        float driftX = mod(uFlowTime * (0.35 + s4 * 0.5) + s1 * 80.0, 140.0) - 70.0;
-        pos = vec3(driftX, elev, cos(phi) * rad * 0.65);
+      else if (role < 2.5) {
+        if (s4 < 0.70) {
+          // --- 2a: 18個の孤独な「他者のミニ渦」（交わらずに生まれ消える） ---
+          float cid = floor((s4 / 0.70) * 18.0);
+          float h1 = fract(sin(cid * 127.1 + 31.7) * 43758.5453);
+          float h2 = fract(sin(cid * 269.5 + 17.3) * 43758.5453);
+          float h3 = fract(sin(cid * 419.2 + 91.1) * 43758.5453);
 
-        float twinkle = 0.5 + 0.5 * sin(uFlowTime * (1.4 + s4 * 2.0) + ang0 * 5.0);
-        col = mix(vec3(0.35, 0.55, 0.95), vec3(0.85, 0.78, 0.65), s4);
-        alpha = (0.12 + 0.44 * uScaleOut) * twinkle;
-        pSize = 1.4 + uScaleOut * 1.4;
+          float cRad = 18.0 + h1 * 48.0;
+          float cAng = h2 * 6.28318;
+          vec3 cCenter = vec3(
+            cos(cAng) * cRad + (h3 - 0.5) * 18.0 + tFlow * 0.12,
+            (h3 - 0.5) * 32.0,
+            sin(cAng) * cRad * 0.75
+          );
+
+          float lifePhase = fract(tFlow * 0.032 + h1);
+          float lifeEnv = sin(lifePhase * 3.14159);
+          float rMini = (0.25 + s1 * 2.4) * (0.4 + 0.6 * lifeEnv);
+          float thMini = ang0 + tFlow * (1.6 - 0.2 * rMini) + rMini * 1.1;
+          pos = cCenter + vec3(cos(thMini) * rMini, (s3 - 0.5) * 0.6, sin(thMini) * rMini);
+
+          outCol = mix(vec3(0.28, 0.56, 0.92), vec3(0.78, 0.68, 0.95), h2);
+          outAlpha = (0.06 + 0.52 * uScaleOut) * lifeEnv;
+          outSize = 1.3 + uScaleOut * 1.2;
+        } else {
+          // --- 2b: 遠景の星屑 ---
+          float rad = 24.0 + s1 * 78.0;
+          float phi = ang0;
+          float elev = (s3 - 0.5) * 52.0;
+          float driftX = mod(tFlow * (0.35 + s4 * 0.5) + s1 * 80.0, 140.0) - 70.0;
+          pos = vec3(driftX, elev, cos(phi) * rad * 0.65);
+
+          float twinkle = 0.5 + 0.5 * sin(tFlow * (1.4 + s4 * 2.0) + ang0 * 5.0);
+          outCol = mix(vec3(0.35, 0.55, 0.95), vec3(0.85, 0.78, 0.65), s4);
+          outAlpha = (0.10 + 0.36 * uScaleOut) * twinkle;
+          outSize = 1.3 + uScaleOut * 1.1;
+        }
       }
       else {
         // --- 3: 排熱プルーム（d_e S / dt < 0） ---
-        float age = fract(s1 + uFlowTime * 0.075);
+        float age = fract(s1 + tFlow * 0.075);
         float rOut = 6.5 + age * 22.0;
         float phi = ang0 + age * 2.4;
         pos = uCenterX + vec3(cos(phi) * rOut + age * 14.0, (s3 - 0.5) * (4.0 + age * 10.0), sin(phi) * rOut);
-        col = mix(vec3(0.88, 0.22, 0.42), vec3(0.45, 0.10, 0.35), age);
-        alpha = uOrderX * (1.0 - age) * 0.30;
-        pSize = 1.8;
+        outCol = mix(vec3(0.88, 0.22, 0.42), vec3(0.45, 0.10, 0.35), age);
+        outAlpha = uOrderX * (1.0 - age) * 0.30;
+        outSize = 1.8;
+      }
+
+      return pos;
+    }
+
+    void main() {
+      vec3 col0;
+      float alpha0;
+      float pSize0;
+      vec3 pos = evalParticlePos(uFlowTime, aRole, aSeed, col0, alpha0, pSize0);
+
+      vec3 dummyCol;
+      float dummyAlpha;
+      float dummySize;
+      vec3 nextPos = evalParticlePos(uFlowTime + 0.035, aRole, aSeed, dummyCol, dummyAlpha, dummySize);
+
+      vec4 clip0 = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+      vec4 clip1 = projectionMatrix * modelViewMatrix * vec4(nextPos, 1.0);
+
+      vec2 ndc0 = clip0.xy / max(0.001, clip0.w);
+      vec2 ndc1 = clip1.xy / max(0.001, clip1.w);
+      vec2 diff = ndc1 - ndc0;
+      float dLen = length(diff);
+
+      if (dLen > 0.0002 && dLen < 0.25) {
+        vDir = diff / dLen;
+        vStretch = clamp(dLen * 42.0, 0.0, 1.0);
+      } else {
+        vDir = vec2(1.0, 0.0);
+        vStretch = 0.0;
       }
 
       vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-      gl_PointSize = pSize * (28.0 / max(1.0, -mvPosition.z));
-      gl_Position = projectionMatrix * mvPosition;
-      vColor = col;
-      vAlpha = alpha;
+      gl_PointSize = pSize0 * (1.0 + 0.45 * vStretch) * (28.0 / max(1.0, -mvPosition.z));
+      gl_Position = clip0;
+      vColor = col0;
+      vAlpha = alpha0;
     }
   `,
   fragmentShader: /* glsl */ `
     varying vec3 vColor;
     varying float vAlpha;
+    varying vec2 vDir;
+    varying float vStretch;
 
     void main() {
       if (vAlpha <= 0.004) discard;
       vec2 uv = gl_PointCoord - vec2(0.5);
-      float d = length(uv);
+      // スクリーン座標のy反転補正
+      vec2 dir = vec2(vDir.x, -vDir.y);
+      float along = dot(uv, dir);
+      float across = dot(uv, vec2(-dir.y, dir.x));
+
+      vec2 scaled = vec2(
+        along * mix(1.0, 0.44, vStretch),
+        across * mix(1.0, 2.25, vStretch)
+      );
+      float d = length(scaled);
       if (d > 0.5) discard;
-      float glow = pow(1.0 - d * 2.0, 2.2);
+      float glow = pow(1.0 - d * 2.0, 2.15);
       gl_FragColor = vec4(vColor, vAlpha * glow);
     }
   `
@@ -819,7 +928,6 @@ function renderKatexSafe(latex, el) {
 }
 
 function updateTypography(t) {
-  // 1. 上部ステージ
   const uCue = UPPER_CUES.find((c) => t >= c.start && t < c.end) || null;
   const uId = uCue ? uCue.id : "";
   if (uId !== currentUpperId) {
@@ -838,7 +946,6 @@ function updateTypography(t) {
     upperKatexDone = renderKatexSafe(uCue.latex, upperEquation);
   }
 
-  // 2. 中央ステージ
   const cCue = CENTER_CUES.find((c) => t >= c.start && t < c.end) || null;
   const cId = cCue ? cCue.id : "";
   if (cId !== currentCenterId) {
@@ -864,7 +971,6 @@ function updateTypography(t) {
     btnReplayEnd.classList.toggle("hidden", t < 177.5);
   }
 
-  // 3. 下部ステージ（安全な固定定数の2行組版）
   const lCue = LOWER_CUES.find((c) => t >= c.start && t < c.end) || null;
   const lId = lCue ? lCue.id : "";
   if (lId !== currentLowerId) {
@@ -883,7 +989,6 @@ function updateTypography(t) {
     lowerKatexDone = renderKatexSafe(lCue.latex, lowerEquation);
   }
 
-  // メトリクスHUDはプロローグ・クライマックス・エピローグで静かに隠す
   const hideMetrics = t < 24.0 || (t >= 94.0 && t < 110.0) || t >= 164.0;
   metricsHud.classList.toggle("is-hidden", hideMetrics);
 }
@@ -972,6 +1077,12 @@ function updateSimulation(t, wallDt) {
   manifoldMesh.rotation.y = flowTime * 0.22;
   sparkMesh.position.copy(mid);
 
+  // フィルム質感＆光学色収差の呼吸
+  filmOpticsPass.uniforms.uTime.value = flowTime;
+  const diveChroma = Math.exp(-Math.pow((t - 75.5) / 2.2, 2.0)) * 0.0022;
+  const peakChroma = Math.exp(-Math.pow((t - 104.0) / 4.0, 2.0)) * 0.0018;
+  filmOpticsPass.uniforms.uChroma.value = 0.0005 + diveChroma + peakChroma;
+
   const diveFlash = Math.exp(-Math.pow((t - 75.5) / 1.4, 2.0)) * 0.24;
   const peakFlash = Math.exp(-Math.pow((t - 105.0) / 2.2, 2.0)) * 0.12;
   cinemaVeil.style.opacity = (diveFlash + peakFlash).toFixed(3);
@@ -983,7 +1094,6 @@ function updateSimulation(t, wallDt) {
   barSlocal.style.width = `${sLocalOrder.toFixed(1)}%`;
   barMutual.style.width = `${mutualPct.toFixed(1)}%`;
 
-  // Director Mode シネマティック・カメラワーク（上部文字・下部余韻構図と調和）
   if (isDirectorMode) {
     let targetCam = new THREE.Vector3(0, 9, 30);
     let lookAtTarget = centerX.clone();
@@ -1029,7 +1139,6 @@ function updateSimulation(t, wallDt) {
       );
       lookAtTarget.copy(mid).lerp(centerX, p);
     } else {
-      // Act 3 & エピローグ：渦を画面下半分へ落ち着かせ、上半分にタイトル用の暗い星空を広げる
       const p = Math.min(1.0, (t - 136.0) / 44.0);
       const epiShift = smoothstep(166.0, 176.0, t);
       const driftAng = 5.2 + p * 0.6 + afterglowSec * 0.015;
@@ -1093,7 +1202,6 @@ function resetAndPlay() {
   wakeControls();
 }
 
-// イベントリスナー
 btnStart.addEventListener("click", () => {
   introOverlay.classList.remove("active");
   controlsBar.classList.remove("hidden");
