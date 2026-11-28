@@ -1,5 +1,5 @@
 """
-Panta rhei & Entropy — 数式連動プロシージャル60秒ステレオ音響ジェネレーター（遷移・時間膨張同期版）
+Panta rhei & Entropy — 数式連動プロシージャル180秒ステレオ音響ジェネレーター
 """
 
 import os
@@ -9,7 +9,7 @@ from scipy import signal
 from scipy.io import wavfile
 
 SAMPLE_RATE = 44100
-DURATION = 60.0
+DURATION = 180.0
 
 
 def smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
@@ -19,7 +19,7 @@ def smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
 
 def add_stereo_delay(sig: np.ndarray, sr: int) -> np.ndarray:
     out = sig.copy()
-    taps = [(0.14, 0.34, 0.20), (0.23, 0.22, 0.38), (0.37, 0.28, 0.16), (0.53, 0.14, 0.26)]
+    taps = [(0.15, 0.34, 0.20), (0.24, 0.22, 0.38), (0.39, 0.28, 0.16), (0.63, 0.15, 0.27)]
     for delay_sec, g_l, g_r in taps:
         d = int(delay_sec * sr)
         if d < len(sig):
@@ -28,16 +28,17 @@ def add_stereo_delay(sig: np.ndarray, sr: int) -> np.ndarray:
     return out
 
 
-def synth_note(t_arr: np.ndarray, onset: float, freq: float, dur: float, amp: float) -> np.ndarray:
-    mask = (t_arr >= onset) & (t_arr < onset + dur)
-    out = np.zeros_like(t_arr)
-    if not np.any(mask):
-        return out
-    dt = t_arr[mask] - onset
-    env = (1.0 - np.exp(-dt / 0.015)) * np.exp(-dt / (dur * 0.38))
-    wave = np.sin(2.0 * np.pi * freq * dt) + 0.24 * np.sin(2.0 * np.pi * (freq * 2.0) * dt) * np.exp(-dt * 2.5)
-    out[mask] = wave * env * amp
-    return out
+def add_synth_note(stereo: np.ndarray, sr: int, onset: float, freq: float, dur: float, amp: float, pan_l: float, pan_r: float):
+    """対象区間のみスライスして高速にクリスタル・ベル音を加算する。"""
+    i0 = max(0, int(onset * sr))
+    i1 = min(len(stereo), int((onset + dur) * sr))
+    if i1 <= i0:
+        return
+    dt = np.arange(i1 - i0, dtype=np.float64) / sr
+    env = (1.0 - np.exp(-dt / 0.018)) * np.exp(-dt / (dur * 0.38))
+    wave = (np.sin(2.0 * np.pi * freq * dt) + 0.24 * np.sin(2.0 * np.pi * (freq * 2.0) * dt) * np.exp(-dt * 2.5)) * env * amp
+    stereo[i0:i1, 0] += wave * pan_l
+    stereo[i0:i1, 1] += wave * pan_r
 
 
 def main():
@@ -50,18 +51,18 @@ def main():
     n_samples = int(SAMPLE_RATE * DURATION)
     t = np.linspace(0.0, DURATION, n_samples, endpoint=False, dtype=np.float64)
 
-    master_env = smoothstep(0.0, 2.5, t) * (1.0 - smoothstep(55.5, 60.0, t))
-    order_x = smoothstep(2.0, 16.0, t)
-    # 18-21.5sの宇宙スケール俯瞰での真空ドロップ
-    vac_drop = 1.0 - 0.68 * (smoothstep(17.8, 19.5, t) * (1.0 - smoothstep(21.5, 24.0, t)))
-    encounter = smoothstep(22.5, 28.5, t) * (1.0 - smoothstep(39.5, 44.0, t))
-    trace = smoothstep(32.0, 46.0, t)
+    master_env = smoothstep(0.0, 4.0, t) * (1.0 - smoothstep(168.0, 180.0, t)) ** 1.6
+    order_x = smoothstep(14.0, 42.0, t)
+    # 54-72s 宇宙スケール俯瞰での真空ドロップ
+    vac_drop = 1.0 - 0.72 * (smoothstep(53.0, 58.0, t) * (1.0 - smoothstep(72.0, 78.0, t)))
+    rel_size = smoothstep(74.0, 102.0, t) * (1.0 - smoothstep(108.0, 128.0, t))
+    trace = smoothstep(96.0, 134.0, t)
 
     drone = (
         0.38 * np.sin(2.0 * np.pi * 36.71 * t)
         + 0.18 * np.sin(2.0 * np.pi * 73.42 * t)
-        + 0.08 * np.sin(2.0 * np.pi * 110.0 * t + 0.3 * np.sin(0.2 * t))
-    ) * (0.45 + 0.55 * order_x) * vac_drop
+        + 0.08 * np.sin(2.0 * np.pi * 110.0 * t + 0.3 * np.sin(0.15 * t))
+    ) * (0.42 + 0.58 * order_x) * vac_drop
 
     stereo = np.zeros((n_samples, 2), dtype=np.float64)
     stereo[:, 0] += drone
@@ -69,11 +70,11 @@ def main():
 
     rng = np.random.default_rng(1207)
     white = rng.standard_normal(n_samples)
-    b_lp, a_lp = signal.butter(2, 1200.0 / (SAMPLE_RATE * 0.5), btype="low")
+    b_lp, a_lp = signal.butter(2, 1100.0 / (SAMPLE_RATE * 0.5), btype="low")
     pink_like = signal.lfilter(b_lp, a_lp, white)
     b_bp, a_bp = signal.butter(2, [180.0 / (SAMPLE_RATE * 0.5), 620.0 / (SAMPLE_RATE * 0.5)], btype="band")
     resonant_noise = signal.lfilter(b_bp, a_bp, white)
-    noise_mix = (pink_like * (1.0 - order_x) * 0.22 + resonant_noise * order_x * 0.14) * (1.0 - 0.6 * trace) * vac_drop
+    noise_mix = (pink_like * (1.0 - order_x) * 0.22 + resonant_noise * order_x * 0.14) * (1.0 - 0.65 * trace) * vac_drop
     stereo[:, 0] += noise_mix * 0.95
     stereo[:, 1] += noise_mix * 1.05
 
@@ -87,7 +88,7 @@ def main():
         pan = i / (len(pad_freqs) - 1)
         pad_l += (w1 + w2) * (1.0 - pan * 0.6)
         pad_r += (w1 + w2) * (0.4 + pan * 0.6)
-    pad_env = 0.08 * encounter + 0.03 * trace * (1.0 - smoothstep(46.0, 58.0, t))
+    pad_env = 0.085 * rel_size + 0.025 * trace * (1.0 - smoothstep(136.0, 170.0, t))
     stereo[:, 0] += pad_l * pad_env
     stereo[:, 1] += pad_r * pad_env
 
@@ -100,33 +101,21 @@ def main():
     stereo[:, 1] += trace_wave
 
     scale = [293.66, 329.63, 349.23, 440.0, 523.25, 587.33, 659.25, 880.0]
-    # 21.5s ダイブの瞬間の高音クリスタル・チャイム
-    chime = synth_note(t, 21.5, 880.0, 3.2, 0.16)
-    stereo[:, 0] += chime * 0.7
-    stereo[:, 1] += chime * 0.7
+    # 73.5s 点の点火チャイム
+    add_synth_note(stereo, SAMPLE_RATE, 73.5, 880.0, 4.2, 0.16, 0.72, 0.72)
 
-    for step in range(12, 113):
-        onset = step * 0.5
-        if 6.0 <= onset < 18.0 and step % 3 == 0:
-            note = synth_note(t, onset, scale[step % 4], 2.2, 0.11)
-            stereo[:, 0] += note * 0.85
-            stereo[:, 1] += note * 0.35
-        elif 24.0 <= onset < 41.0:
+    for step in range(38, 256):
+        onset = step * 0.66
+        if 26.0 <= onset < 54.0 and step % 3 == 0:
+            add_synth_note(stereo, SAMPLE_RATE, onset, scale[step % 4], 2.6, 0.11, 0.85, 0.35)
+        elif 78.0 <= onset < 118.0:
             if step % 2 == 0:
-                nx = synth_note(t, onset, scale[step % 5], 2.0, 0.12)
-                stereo[:, 0] += nx * 0.88
-                stereo[:, 1] += nx * 0.32
-            ny = synth_note(t, onset, scale[(step * 3 + 2) % len(scale)] * 1.5, 1.8, 0.13)
-            stereo[:, 0] += ny * 0.32
-            stereo[:, 1] += ny * 0.88
-        elif 41.0 <= onset < 46.0 and step % 2 == 0:
-            nf = synth_note(t, onset, scale[(step + 4) % 7] * 1.5, 2.6, 0.08)
-            stereo[:, 0] += nf * 0.4
-            stereo[:, 1] += nf * 0.8
-        elif 46.0 <= onset < 56.5 and step % 2 == 0:
-            nt = synth_note(t, onset, scale[(step + 2) % 6], 2.8, 0.09)
-            stereo[:, 0] += nt * 0.65
-            stereo[:, 1] += nt * 0.55
+                add_synth_note(stereo, SAMPLE_RATE, onset, scale[step % 5], 2.4, 0.12, 0.88, 0.32)
+            add_synth_note(stereo, SAMPLE_RATE, onset, scale[(step * 3 + 2) % len(scale)] * 1.5, 2.1, 0.13, 0.32, 0.88)
+        elif 118.0 <= onset < 136.0 and step % 2 == 0:
+            add_synth_note(stereo, SAMPLE_RATE, onset, scale[(step + 4) % 7] * 1.5, 2.8, 0.08, 0.4, 0.8)
+        elif 136.0 <= onset < 170.0 and step % 2 == 0:
+            add_synth_note(stereo, SAMPLE_RATE, onset, scale[(step + 2) % 6], 3.2, 0.09, 0.65, 0.55)
 
     stereo = add_stereo_delay(stereo, SAMPLE_RATE)
     stereo *= master_env[:, None]
@@ -141,7 +130,7 @@ def main():
     print(f"Generated WAV: {wav_path} (peak={peak:.4f}, samples={n_samples})")
 
     subprocess.run(
-        ["ffmpeg", "-y", "-i", wav_path, "-codec:a", "libmp3lame", "-b:a", "192k", mp3_path],
+        ["ffmpeg", "-y", "-i", wav_path, "-codec:a", "libmp3lame", "-b:a", "160k", mp3_path],
         check=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

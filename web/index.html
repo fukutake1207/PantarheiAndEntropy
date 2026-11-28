@@ -34,24 +34,30 @@
         <div class="intro-content">
           <p class="eyebrow">NON-EQUILIBRIUM THERMODYNAMICS &amp; INFORMATION THEORY</p>
           <h1>Panta rhei &amp; Entropy</h1>
-          <p class="subtitle">万物は流転し、エントロピーが増大する宇宙の川の中で——<br />必然としての渦、奇跡としての出会い、そして流れの中に刻まれる共鳴の痕跡。</p>
+          <p class="subtitle">万物は流転し、エントロピーが増大する宇宙の川の中で——<br />必然としての渦、一点から広がる奇跡の出会い、そして消えない共鳴の痕跡。</p>
           <button id="btn-start" class="btn-primary">
-            <span class="play-icon">▶</span> 体験を開始 / Play Experience (60s)
+            <span class="play-icon">▶</span> 体験を開始 / Play Experience (03:00)
           </button>
           <p class="hint">※ Web Audio APIによる空間音響が再生されます（ヘッドホン推奨）</p>
         </div>
       </div>
 
-      <!-- 数式・幕タイトル HUD -->
-      <div id="story-hud" class="hidden">
-        <div id="act-badge">PROLOGUE</div>
-        <h2 id="act-title">Panta rhei &amp; Entropy</h2>
-        <div id="equation-box"></div>
-        <p id="act-caption"></p>
+      <!-- 中央モニュメンタル・タイポグラフィ層 -->
+      <div id="center-stage" class="is-empty">
+        <div id="center-eyebrow"></div>
+        <h2 id="center-title"></h2>
+        <div id="center-equation"></div>
+        <button id="btn-replay-end" class="btn-replay hidden">↺ もう一度体験する</button>
       </div>
 
-      <!-- リアルタイム物理メトリクス -->
-      <div id="metrics-hud" class="hidden">
+      <!-- 下部シネマ字幕・数式解説層 -->
+      <div id="lower-stage" class="is-empty">
+        <div id="lower-equation"></div>
+        <p id="lower-caption"></p>
+      </div>
+
+      <!-- 極薄ミニマル物理メトリクス -->
+      <div id="metrics-hud" class="is-hidden">
         <div class="metric-item">
           <span class="metric-label">S<sub>universe</sub></span>
           <div class="metric-bar"><div id="bar-suniv" class="metric-fill crimson"></div></div>
@@ -66,22 +72,23 @@
         </div>
       </div>
 
-      <!-- コントロールバー -->
+      <!-- オートハイド・コントロールバー -->
       <div id="controls-bar" class="hidden">
         <div class="controls-left">
           <button id="btn-play-pause" class="ctrl-btn" title="再生 / 一時停止">⏸</button>
           <button id="btn-restart" class="ctrl-btn" title="最初から再生">↺</button>
-          <span id="time-display">00:00 / 01:00</span>
+          <span id="time-display">00:00 / 03:00</span>
         </div>
 
         <div class="timeline-wrap">
-          <input id="timeline-slider" type="range" min="0" max="60" step="0.05" value="0" />
+          <input id="timeline-slider" type="range" min="0" max="180" step="0.1" value="0" />
           <div class="act-markers">
-            <button class="act-jump" data-time="4">Act I: 渦</button>
-            <button class="act-jump" data-time="18.5">I→II: 宇宙俯瞰</button>
-            <button class="act-jump" data-time="26">Act II: 出会い</button>
-            <button class="act-jump" data-time="41.5">II→III: 別離</button>
-            <button class="act-jump" data-time="48">Act III: 痕跡</button>
+            <button class="act-jump" data-time="24">Act I: 渦</button>
+            <button class="act-jump" data-time="55">I→II: 永遠</button>
+            <button class="act-jump" data-time="73">点→開花</button>
+            <button class="act-jump" data-time="118">収束・別離</button>
+            <button class="act-jump" data-time="136">Act III: 痕跡</button>
+            <button class="act-jump" data-time="165">余韻</button>
           </div>
         </div>
 
