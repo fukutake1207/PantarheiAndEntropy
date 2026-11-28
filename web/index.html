@@ -32,25 +32,29 @@
       <!-- タイトル / 開始オーバーレイ -->
       <div id="intro-overlay" class="overlay active">
         <div class="intro-content">
-          <p class="eyebrow">NON-EQUILIBRIUM THERMODYNAMICS &amp; INFORMATION THEORY</p>
           <h1>Panta rhei &amp; Entropy</h1>
-          <p class="subtitle">万物は流転し、エントロピーが増大する宇宙の川の中で——<br />必然としての渦、一点から広がる奇跡の出会い、そして消えない共鳴の痕跡。</p>
+          <p class="subtitle">万物は流転し、エントロピーが増大する宇宙の中で——<br />必然としての渦、一点から広がる奇跡の出会い、そして消えない共鳴の痕跡。</p>
           <button id="btn-start" class="btn-primary">
-            <span class="play-icon">▶</span> 体験を開始 / Play Experience (03:00)
+            <span class="play-icon">▶</span> 体験を開始する (03:00)
           </button>
-          <p class="hint">※ Web Audio APIによる空間音響が再生されます（ヘッドホン推奨）</p>
+          <p class="hint">※ 空間音響が再生されます（ヘッドホン推奨）</p>
         </div>
       </div>
 
-      <!-- 中央モニュメンタル・タイポグラフィ層 -->
+      <!-- 上部ステージ（暗い宇宙の余白にチャプター見出しと1行の数式を配置） -->
+      <div id="upper-stage" class="is-empty">
+        <h2 id="upper-title"></h2>
+        <div id="upper-equation"></div>
+      </div>
+
+      <!-- 中央ステージ（無の空間・転換点・エピローグタイトル用） -->
       <div id="center-stage" class="is-empty">
-        <div id="center-eyebrow"></div>
         <h2 id="center-title"></h2>
         <div id="center-equation"></div>
         <button id="btn-replay-end" class="btn-replay hidden">↺ もう一度体験する</button>
       </div>
 
-      <!-- 下部シネマ字幕・数式解説層 -->
+      <!-- 下部ステージ（2行組版の日本語解説・数式エコー） -->
       <div id="lower-stage" class="is-empty">
         <div id="lower-equation"></div>
         <p id="lower-caption"></p>
@@ -83,11 +87,12 @@
         <div class="timeline-wrap">
           <input id="timeline-slider" type="range" min="0" max="180" step="0.1" value="0" />
           <div class="act-markers">
-            <button class="act-jump" data-time="24">Act I: 渦</button>
-            <button class="act-jump" data-time="55">I→II: 永遠</button>
-            <button class="act-jump" data-time="73">点→開花</button>
-            <button class="act-jump" data-time="118">収束・別離</button>
-            <button class="act-jump" data-time="136">Act III: 痕跡</button>
+            <button class="act-jump" data-time="0">序章</button>
+            <button class="act-jump" data-time="24">1. 渦</button>
+            <button class="act-jump" data-time="55">永遠と一瞬</button>
+            <button class="act-jump" data-time="73">2. 出会い</button>
+            <button class="act-jump" data-time="118">別離</button>
+            <button class="act-jump" data-time="136">3. 痕跡</button>
             <button class="act-jump" data-time="165">余韻</button>
           </div>
         </div>
