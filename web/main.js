@@ -39,6 +39,7 @@ const btnPlayPause = document.getElementById("btn-play-pause");
 const btnRestart = document.getElementById("btn-restart");
 const btnCameraMode = document.getElementById("btn-camera-mode");
 const btnMute = document.getElementById("btn-mute");
+const volumeSlider = document.getElementById("volume-slider");
 const btnRecord = document.getElementById("btn-record");
 const timelineSlider = document.getElementById("timeline-slider");
 const timeDisplay = document.getElementById("time-display");
@@ -877,6 +878,7 @@ scene.add(spiralRibbonMesh);
 // 再生制御 & 3層タイポグラフィ & オートハイド & Living Afterglow
 // ============================================================
 const audio = new ProceduralAudioEngine();
+window.__pantaAudio = audio;
 let isPlaying = false;
 let isAfterglow = false;
 let afterglowSec = 0.0;
@@ -1160,6 +1162,10 @@ function updateSimulation(t, wallDt) {
   timelineSlider.value = Math.min(DURATION, t).toFixed(2);
   timeDisplay.textContent = formatTime(t);
   audio.update(t, isPlaying, isAfterglow ? afterglowSec : 0);
+  if (audio.isInitialized) {
+    volumeSlider.dataset.volume = audio.userVolume.toFixed(2);
+    volumeSlider.dataset.peak = audio.getPeakLevel().toFixed(4);
+  }
 }
 
 function animate(nowMs) {
@@ -1197,6 +1203,7 @@ function resetAndPlay() {
   lastSimTime = 0;
   isAfterglow = false;
   afterglowSec = 0;
+  audio.onSeek(0);
   isPlaying = true;
   btnPlayPause.textContent = "⏸";
   wakeControls();
@@ -1226,6 +1233,7 @@ timelineSlider.addEventListener("input", (e) => {
   simTime = parseFloat(e.target.value);
   isAfterglow = false;
   afterglowSec = 0;
+  audio.onSeek(simTime);
   wakeControls();
 });
 
@@ -1235,6 +1243,7 @@ document.querySelectorAll(".act-jump").forEach((btn) => {
     simTime = parseFloat(btn.dataset.time);
     isAfterglow = false;
     afterglowSec = 0;
+    audio.onSeek(simTime);
     isPlaying = true;
     btnPlayPause.textContent = "⏸";
     wakeControls();
@@ -1251,6 +1260,17 @@ btnCameraMode.addEventListener("click", () => {
 btnMute.addEventListener("click", () => {
   const muted = audio.toggleMute();
   btnMute.textContent = muted ? "🔇" : "🔊";
+  wakeControls();
+});
+
+volumeSlider.addEventListener("input", (e) => {
+  audio.init();
+  const val = parseFloat(e.target.value);
+  audio.setVolume(val);
+  if (audio.isMuted && val > 0) {
+    audio.toggleMute();
+    btnMute.textContent = "🔊";
+  }
   wakeControls();
 });
 

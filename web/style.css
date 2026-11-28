@@ -463,6 +463,12 @@ html, body {
   cursor: pointer;
 }
 
+#volume-slider {
+  width: 68px;
+  accent-color: var(--accent-gold);
+  cursor: pointer;
+}
+
 .act-markers {
   display: flex;
   justify-content: space-between;

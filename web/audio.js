@@ -1,12 +1,21 @@
 // Web Audio API による大聖堂コンボリューション残響・チェロ呼吸・フェルトピアノ音響エンジン
+// （自前RMS正規化・ブリックウォールリミッター・シーク時ソフトフェード対応）
 export class ProceduralAudioEngine {
   constructor() {
     this.ctx = null;
-    this.masterGain = null;
+    this.mixBus = null;
+    this.playFadeGain = null;
+    this.userGain = null;
+    this.analyser = null;
+    this.analyserBuf = null;
     this.mediaDest = null;
+
     this.isInitialized = false;
     this.isMuted = false;
+    this.userVolume = 0.45;
+    this.wasAudible = false;
 
+    this.subGain = null;
     this.droneGain = null;
     this.noiseGain = null;
     this.noiseFilter = null;
@@ -16,6 +25,8 @@ export class ProceduralAudioEngine {
 
     this.lastNoteStep = -1;
     this.impactTriggered = false;
+    this.seekGraceUntil = 0;
+
     // Dマイナー・ペンタトニック〜リディアン拡張
     this.scaleFreqs = [293.66, 329.63, 349.23, 440.0, 523.25, 587.33, 659.25, 880.0];
   }
@@ -25,23 +36,40 @@ export class ProceduralAudioEngine {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AudioCtx();
 
-    this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = 0.74;
+    // 信号経路: mixBus -> playFadeGain -> userGain -> limiter -> analyser -> destination / mediaDest
+    this.mixBus = this.ctx.createGain();
+    this.mixBus.gain.value = 1.0;
 
-    const compressor = this.ctx.createDynamicsCompressor();
-    compressor.threshold.value = -12;
-    compressor.ratio.value = 4;
+    this.playFadeGain = this.ctx.createGain();
+    this.playFadeGain.gain.value = 0.0;
 
-    this.masterGain.connect(compressor);
-    compressor.connect(this.ctx.destination);
+    this.userGain = this.ctx.createGain();
+    this.userGain.gain.value = this.isMuted ? 0.0 : this.userVolume;
+
+    const limiter = this.ctx.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.15;
+
+    this.analyser = this.ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.analyserBuf = new Float32Array(this.analyser.fftSize);
+
+    this.mixBus.connect(this.playFadeGain);
+    this.playFadeGain.connect(this.userGain);
+    this.userGain.connect(limiter);
+    limiter.connect(this.analyser);
+    this.analyser.connect(this.ctx.destination);
 
     this.mediaDest = this.ctx.createMediaStreamDestination();
-    compressor.connect(this.mediaDest);
+    this.analyser.connect(this.mediaDest);
 
-    // 大聖堂アルゴリズム・コンボリューションリバーブ（4.2秒）
+    // 大聖堂コンボリューションリバーブ（convolver.normalize = false で自前RMS正規化）
     const reverb = this._createCathedralReverb();
     this.reverbSend = reverb.input;
-    reverb.output.connect(this.masterGain);
+    reverb.output.connect(this.mixBus);
 
     this._setupContinuousLayers();
     this.isInitialized = true;
@@ -55,25 +83,32 @@ export class ProceduralAudioEngine {
     for (let ch = 0; ch < 2; ch++) {
       const data = ir.getChannelData(ch);
       let lpState = 0;
+      let sumSq = 0;
       for (let i = 0; i < length; i++) {
         const t = i / sr;
-        // 初期反射（0〜80ms）+ 指数減衰テール + 高域ダンピング
         const early = t < 0.08 ? Math.exp(-t * 25.0) * 0.45 : 0.0;
         const tail = Math.exp(-t * 1.15);
         const raw = (Math.random() * 2 - 1) * (early + tail);
         lpState = lpState * 0.72 + raw * 0.28;
-        data[i] = lpState * 0.55;
+        data[i] = lpState;
+        sumSq += lpState * lpState;
+      }
+      const norm = Math.sqrt(sumSq) || 1.0;
+      const scale = 1.0 / (norm * 2.6);
+      for (let i = 0; i < length; i++) {
+        data[i] *= scale;
       }
     }
 
     const input = this.ctx.createGain();
-    input.gain.value = 0.58;
+    input.gain.value = 0.28;
 
     const convolver = this.ctx.createConvolver();
+    convolver.normalize = false;
     convolver.buffer = ir;
 
     const wetGain = this.ctx.createGain();
-    wetGain.gain.value = 0.72;
+    wetGain.gain.value = 0.36;
 
     input.connect(convolver);
     convolver.connect(wetGain);
@@ -82,11 +117,23 @@ export class ProceduralAudioEngine {
   }
 
   _setupContinuousLayers() {
-    // 1. チェロの弓引きフォルマント＋ビブラート付き深宇宙ドローン
+    // 1a. サブベース（36.71Hz：ドライのみへ接続しリバーブ濁りを防ぐ）
+    this.subGain = this.ctx.createGain();
+    this.subGain.gain.value = 0.0;
+    const subOsc = this.ctx.createOscillator();
+    subOsc.type = "sine";
+    subOsc.frequency.value = 36.71;
+    const subTrim = this.ctx.createGain();
+    subTrim.gain.value = 0.45;
+    subOsc.connect(subTrim);
+    subTrim.connect(this.subGain);
+    this.subGain.connect(this.mixBus);
+    subOsc.start();
+
+    // 1b. チェロの弓引きフォルマント＋ビブラート付き中高域ドローン
     this.droneGain = this.ctx.createGain();
     this.droneGain.gain.value = 0.0;
 
-    // 4.8Hz 穏やかなビブラートLFO
     const lfo = this.ctx.createOscillator();
     lfo.type = "sine";
     lfo.frequency.value = 4.8;
@@ -95,7 +142,6 @@ export class ProceduralAudioEngine {
     lfo.connect(lfoGain);
     lfo.start();
 
-    // 240Hz（チェロ胴鳴り）と 680Hz（木の温もり）のデュアル・フォルマント
     const fmt1 = this.ctx.createBiquadFilter();
     fmt1.type = "bandpass";
     fmt1.frequency.value = 240;
@@ -106,34 +152,30 @@ export class ProceduralAudioEngine {
     fmt2.frequency.value = 680;
     fmt2.Q.value = 2.2;
 
-    [36.71, 73.42, 110.0].forEach((freq, idx) => {
+    [73.42, 110.0].forEach((freq, idx) => {
       const osc = this.ctx.createOscillator();
-      osc.type = idx === 0 ? "sine" : "sawtooth";
+      osc.type = "sawtooth";
       osc.frequency.value = freq;
-      if (idx > 0) lfoGain.connect(osc.frequency);
+      lfoGain.connect(osc.frequency);
 
       const g = this.ctx.createGain();
-      g.gain.value = idx === 0 ? 0.52 : idx === 1 ? 0.24 : 0.12;
+      g.gain.value = idx === 0 ? 0.24 : 0.12;
       osc.connect(g);
-      if (idx === 0) {
-        g.connect(this.droneGain);
-      } else {
-        g.connect(fmt1);
-        g.connect(fmt2);
-      }
+      g.connect(fmt1);
+      g.connect(fmt2);
       osc.start();
     });
 
     const fmtGain = this.ctx.createGain();
-    fmtGain.gain.value = 0.75;
+    fmtGain.gain.value = 0.65;
     fmt1.connect(fmtGain);
     fmt2.connect(fmtGain);
     fmtGain.connect(this.droneGain);
 
-    this.droneGain.connect(this.masterGain);
+    this.droneGain.connect(this.mixBus);
     this.droneGain.connect(this.reverbSend);
 
-    // 2. エントロピーの川・ノイズ（バンドパスで結晶化）
+    // 2. エントロピーの川・ノイズ（Q上限4.2に抑えて共振暴走を防止）
     const bufferSize = this.ctx.sampleRate * 4;
     const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
@@ -159,7 +201,7 @@ export class ProceduralAudioEngine {
 
     noiseSrc.connect(this.noiseFilter);
     this.noiseFilter.connect(this.noiseGain);
-    this.noiseGain.connect(this.masterGain);
+    this.noiseGain.connect(this.mixBus);
     this.noiseGain.connect(this.reverbSend);
     noiseSrc.start();
 
@@ -175,16 +217,16 @@ export class ProceduralAudioEngine {
       lp.type = "lowpass";
       lp.frequency.value = 1080;
       const g = this.ctx.createGain();
-      g.gain.value = 0.085;
+      g.gain.value = 0.055;
       osc.connect(lp);
       lp.connect(g);
       g.connect(this.yPadGain);
       osc.start();
     });
-    this.yPadGain.connect(this.masterGain);
+    this.yPadGain.connect(this.mixBus);
     this.yPadGain.connect(this.reverbSend);
 
-    // 4. Act III 共鳴の痕跡（Xの中に永続する黄金の長3度/長9度倍音）
+    // 4. Act III 共鳴の痕跡
     this.traceGlowGain = this.ctx.createGain();
     this.traceGlowGain.gain.value = 0.0;
     [146.83, 185.0, 293.66, 329.63].forEach((freq) => {
@@ -192,18 +234,19 @@ export class ProceduralAudioEngine {
       osc.type = "sine";
       osc.frequency.value = freq;
       const g = this.ctx.createGain();
-      g.gain.value = 0.13;
+      g.gain.value = 0.08;
       osc.connect(g);
       g.connect(this.traceGlowGain);
       osc.start();
     });
-    this.traceGlowGain.connect(this.masterGain);
+    this.traceGlowGain.connect(this.mixBus);
     this.traceGlowGain.connect(this.reverbSend);
   }
 
-  _triggerFeltPiano(freq, panVal, duration = 2.6, vol = 0.13) {
+  _triggerFeltPiano(freq, panVal, duration = 2.6, vol = 0.09) {
     if (!this.isInitialized || this.isMuted) return;
     const now = this.ctx.currentTime;
+    if (now < this.seekGraceUntil) return;
 
     const osc1 = this.ctx.createOscillator();
     const osc2 = this.ctx.createOscillator();
@@ -233,7 +276,7 @@ export class ProceduralAudioEngine {
     g2.connect(lp);
     lp.connect(env);
     env.connect(pan);
-    pan.connect(this.masterGain);
+    pan.connect(this.playFadeGain);
     pan.connect(this.reverbSend);
 
     osc1.start(now);
@@ -242,9 +285,10 @@ export class ProceduralAudioEngine {
     osc2.stop(now + duration + 0.05);
   }
 
-  _triggerGlassHarp(freq, panVal, duration = 1.9, vol = 0.14, cutoffHz = 3200) {
+  _triggerGlassHarp(freq, panVal, duration = 1.9, vol = 0.09, cutoffHz = 3200) {
     if (!this.isInitialized || this.isMuted) return;
     const now = this.ctx.currentTime;
+    if (now < this.seekGraceUntil) return;
 
     const osc = this.ctx.createOscillator();
     const oscHarm = this.ctx.createOscillator();
@@ -263,7 +307,7 @@ export class ProceduralAudioEngine {
     env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     const harmGain = this.ctx.createGain();
-    harmGain.gain.value = 0.24;
+    harmGain.gain.value = 0.22;
 
     const pan = this.ctx.createStereoPanner();
     pan.pan.value = panVal;
@@ -273,7 +317,7 @@ export class ProceduralAudioEngine {
     harmGain.connect(lp);
     lp.connect(env);
     env.connect(pan);
-    pan.connect(this.masterGain);
+    pan.connect(this.playFadeGain);
     pan.connect(this.reverbSend);
 
     osc.start(now);
@@ -285,6 +329,7 @@ export class ProceduralAudioEngine {
   _triggerSubImpact() {
     if (!this.isInitialized || this.isMuted) return;
     const now = this.ctx.currentTime;
+    if (now < this.seekGraceUntil) return;
 
     const sub = this.ctx.createOscillator();
     sub.type = "sine";
@@ -293,15 +338,46 @@ export class ProceduralAudioEngine {
 
     const env = this.ctx.createGain();
     env.gain.setValueAtTime(0.0001, now);
-    env.gain.exponentialRampToValueAtTime(0.42, now + 0.03);
-    env.gain.exponentialRampToValueAtTime(0.0001, now + 3.2);
+    env.gain.exponentialRampToValueAtTime(0.20, now + 0.03);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 3.0);
 
     sub.connect(env);
-    env.connect(this.masterGain);
+    env.connect(this.playFadeGain);
     sub.start(now);
-    sub.stop(now + 3.3);
+    sub.stop(now + 3.1);
 
-    this._triggerGlassHarp(880.0, 0.0, 4.4, 0.16, 4000);
+    this._triggerGlassHarp(880.0, 0.0, 4.2, 0.10, 4000);
+  }
+
+  onSeek(t) {
+    this.lastNoteStep = Math.floor(t * 1.5);
+    this.impactTriggered = t >= 73.5;
+    if (this.isInitialized) {
+      const now = this.ctx.currentTime;
+      this.seekGraceUntil = now + 0.35;
+      // 再開時と同様に穏やかなソフトフェードを準備
+      this.playFadeGain.gain.setTargetAtTime(0.0, now, 0.04);
+      this.wasAudible = false;
+    }
+  }
+
+  setVolume(v) {
+    this.userVolume = Math.max(0.0, Math.min(1.0, v));
+    if (this.isInitialized) {
+      const now = this.ctx.currentTime;
+      this.userGain.gain.setTargetAtTime(this.isMuted ? 0.0 : this.userVolume, now, 0.04);
+    }
+  }
+
+  getPeakLevel() {
+    if (!this.isInitialized || !this.analyser) return 0.0;
+    this.analyser.getFloatTimeDomainData(this.analyserBuf);
+    let peak = 0.0;
+    for (let i = 0; i < this.analyserBuf.length; i++) {
+      const a = Math.abs(this.analyserBuf[i]);
+      if (a > peak) peak = a;
+    }
+    return peak;
   }
 
   update(t, isPlaying, afterglowSec = 0) {
@@ -312,12 +388,17 @@ export class ProceduralAudioEngine {
 
     const now = this.ctx.currentTime;
     const isAudible = (isPlaying || afterglowSec > 0) && !this.isMuted;
+
     if (!isAudible) {
-      this.droneGain.gain.setTargetAtTime(0, now, 0.1);
-      this.noiseGain.gain.setTargetAtTime(0, now, 0.1);
-      this.yPadGain.gain.setTargetAtTime(0, now, 0.1);
-      this.traceGlowGain.gain.setTargetAtTime(0, now, 0.1);
+      this.wasAudible = false;
+      this.playFadeGain.gain.setTargetAtTime(0.0, now, 0.08);
       return;
+    }
+
+    if (!this.wasAudible) {
+      this.wasAudible = true;
+      // 一時停止・シーク後の再開は 0.7秒のソフトフェードインで急上昇を防止
+      this.playFadeGain.gain.setTargetAtTime(1.0, now, 0.24);
     }
 
     const fadeIn = Math.min(1, t / 4.0);
@@ -328,43 +409,49 @@ export class ProceduralAudioEngine {
 
     if (t < 54.0) {
       const p = Math.max(0, (t - 12.0) / 42.0);
-      this.droneGain.gain.setTargetAtTime(0.45 * env, now, 0.2);
-      this.noiseGain.gain.setTargetAtTime((0.32 - 0.15 * p) * env, now, 0.2);
-      this.noiseFilter.frequency.setTargetAtTime(200 + p * 380, now, 0.25);
-      this.noiseFilter.Q.setTargetAtTime(0.6 + p * 11.0, now, 0.25);
+      this.subGain.gain.setTargetAtTime(0.24 * env, now, 0.2);
+      this.droneGain.gain.setTargetAtTime(0.22 * env, now, 0.2);
+      this.noiseGain.gain.setTargetAtTime((0.13 - 0.06 * p) * env, now, 0.2);
+      this.noiseFilter.frequency.setTargetAtTime(200 + p * 360, now, 0.25);
+      this.noiseFilter.Q.setTargetAtTime(0.7 + p * 3.5, now, 0.25);
       this.yPadGain.gain.setTargetAtTime(0.0, now, 0.2);
       this.traceGlowGain.gain.setTargetAtTime(0.0, now, 0.2);
     } else if (t < 72.0) {
-      this.droneGain.gain.setTargetAtTime(0.14 * env, now, 0.25);
-      this.noiseGain.gain.setTargetAtTime(0.03 * env, now, 0.25);
-      this.noiseFilter.Q.setTargetAtTime(2.0, now, 0.25);
+      this.subGain.gain.setTargetAtTime(0.08 * env, now, 0.25);
+      this.droneGain.gain.setTargetAtTime(0.07 * env, now, 0.25);
+      this.noiseGain.gain.setTargetAtTime(0.02 * env, now, 0.25);
+      this.noiseFilter.Q.setTargetAtTime(1.8, now, 0.25);
       this.yPadGain.gain.setTargetAtTime(0.0, now, 0.25);
       this.traceGlowGain.gain.setTargetAtTime(0.0, now, 0.25);
     } else if (t < 82.0) {
       const p = (t - 72.0) / 10.0;
-      this.droneGain.gain.setTargetAtTime((0.18 + 0.30 * p) * env, now, 0.2);
-      this.noiseGain.gain.setTargetAtTime((0.04 + 0.05 * p) * env, now, 0.2);
-      this.yPadGain.gain.setTargetAtTime(0.22 * p * env, now, 0.25);
+      this.subGain.gain.setTargetAtTime((0.10 + 0.14 * p) * env, now, 0.2);
+      this.droneGain.gain.setTargetAtTime((0.09 + 0.14 * p) * env, now, 0.2);
+      this.noiseGain.gain.setTargetAtTime((0.02 + 0.03 * p) * env, now, 0.2);
+      this.yPadGain.gain.setTargetAtTime(0.10 * p * env, now, 0.25);
       this.traceGlowGain.gain.setTargetAtTime(0.0, now, 0.2);
     } else if (t < 118.0) {
       const p = (t - 82.0) / 36.0;
       const swell = Math.sin(p * Math.PI * 0.85 + 0.15);
-      this.droneGain.gain.setTargetAtTime(0.50 * env, now, 0.2);
-      this.noiseGain.gain.setTargetAtTime(0.09 * env, now, 0.25);
-      this.yPadGain.gain.setTargetAtTime((0.22 + 0.38 * swell) * env, now, 0.25);
-      this.traceGlowGain.gain.setTargetAtTime(0.15 * p * env, now, 0.3);
+      this.subGain.gain.setTargetAtTime(0.24 * env, now, 0.2);
+      this.droneGain.gain.setTargetAtTime(0.24 * env, now, 0.2);
+      this.noiseGain.gain.setTargetAtTime(0.04 * env, now, 0.25);
+      this.yPadGain.gain.setTargetAtTime((0.10 + 0.10 * swell) * env, now, 0.25);
+      this.traceGlowGain.gain.setTargetAtTime(0.08 * p * env, now, 0.3);
     } else if (t < 136.0) {
       const p = (t - 118.0) / 18.0;
-      this.droneGain.gain.setTargetAtTime(0.45 * env, now, 0.25);
-      this.noiseGain.gain.setTargetAtTime((0.08 + 0.06 * p) * env, now, 0.25);
-      this.yPadGain.gain.setTargetAtTime(0.40 * (1.0 - p * 0.85) * env, now, 0.3);
-      this.traceGlowGain.gain.setTargetAtTime((0.15 + 0.22 * p) * env, now, 0.3);
+      this.subGain.gain.setTargetAtTime(0.22 * env, now, 0.25);
+      this.droneGain.gain.setTargetAtTime(0.21 * env, now, 0.25);
+      this.noiseGain.gain.setTargetAtTime((0.04 + 0.03 * p) * env, now, 0.25);
+      this.yPadGain.gain.setTargetAtTime(0.16 * (1.0 - p * 0.85) * env, now, 0.3);
+      this.traceGlowGain.gain.setTargetAtTime((0.08 + 0.08 * p) * env, now, 0.3);
     } else {
       const p = Math.min(1.0, (t - 136.0) / 30.0);
-      this.droneGain.gain.setTargetAtTime(0.42 * env, now, 0.3);
-      this.noiseGain.gain.setTargetAtTime(0.06 * env, now, 0.3);
-      this.yPadGain.gain.setTargetAtTime(0.06 * (1.0 - p) * env, now, 0.35);
-      this.traceGlowGain.gain.setTargetAtTime(0.38 * env, now, 0.3);
+      this.subGain.gain.setTargetAtTime(0.20 * env, now, 0.3);
+      this.droneGain.gain.setTargetAtTime(0.19 * env, now, 0.3);
+      this.noiseGain.gain.setTargetAtTime(0.03 * env, now, 0.3);
+      this.yPadGain.gain.setTargetAtTime(0.03 * (1.0 - p) * env, now, 0.35);
+      this.traceGlowGain.gain.setTargetAtTime(0.16 * env, now, 0.3);
     }
 
     if (t < 70.0) this.impactTriggered = false;
@@ -377,26 +464,29 @@ export class ProceduralAudioEngine {
     if (step !== this.lastNoteStep && t < 174.0) {
       this.lastNoteStep = step;
       if (t >= 26.0 && t < 54.0 && step % 3 === 0) {
-        this._triggerFeltPiano(this.scaleFreqs[step % 4], -0.42, 2.8, 0.12);
+        this._triggerFeltPiano(this.scaleFreqs[step % 4], -0.42, 2.8, 0.085);
       } else if (t >= 78.0 && t < 118.0) {
         const fX = this.scaleFreqs[step % 5];
         const fY = this.scaleFreqs[(step * 3 + 2) % this.scaleFreqs.length] * 1.5;
-        if (step % 2 === 0) this._triggerFeltPiano(fX, -0.55, 2.5, 0.13);
-        this._triggerGlassHarp(fY, 0.55, 2.0, 0.13, 3200);
+        if (step % 2 === 0) this._triggerFeltPiano(fX, -0.55, 2.5, 0.09);
+        this._triggerGlassHarp(fY, 0.55, 2.0, 0.085, 3200);
       } else if (t >= 118.0 && t < 136.0 && step % 2 === 0) {
-        // 別離の距離減衰：LPFが閉じながら右遠方へ消えていく
         const p = (t - 118.0) / 18.0;
         const fFade = this.scaleFreqs[(step + 4) % 7] * 1.5;
-        this._triggerGlassHarp(fFade, 0.45 + 0.43 * p, 2.6, 0.10 * (1.0 - 0.6 * p), 2800 - 2320 * p);
+        this._triggerGlassHarp(fFade, 0.45 + 0.43 * p, 2.6, 0.065 * (1.0 - 0.6 * p), 2800 - 2320 * p);
       } else if (t >= 136.0 && t < 170.0 && step % 2 === 0) {
         const fTrace = this.scaleFreqs[(step + 2) % 6];
-        this._triggerFeltPiano(fTrace, -0.15, 3.2, 0.10 * tailEnv);
+        this._triggerFeltPiano(fTrace, -0.15, 3.2, 0.075 * tailEnv);
       }
     }
   }
 
   toggleMute() {
     this.isMuted = !this.isMuted;
+    if (this.isInitialized) {
+      const now = this.ctx.currentTime;
+      this.userGain.gain.setTargetAtTime(this.isMuted ? 0.0 : this.userVolume, now, 0.04);
+    }
     return this.isMuted;
   }
 
