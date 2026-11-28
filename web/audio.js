@@ -15,6 +15,12 @@ export class ProceduralAudioEngine {
     this.userVolume = 0.45;
     this.wasAudible = false;
 
+    this.sourceMode = "synth"; // "synth" | "master"
+    this.masterBuffer = null;
+    this.masterSource = null;
+    this.masterTrackGain = null;
+    this.masterPlaying = false;
+
     this.subGain = null;
     this.droneGain = null;
     this.noiseGain = null;
@@ -42,6 +48,10 @@ export class ProceduralAudioEngine {
 
     this.playFadeGain = this.ctx.createGain();
     this.playFadeGain.gain.value = 0.0;
+
+    this.masterTrackGain = this.ctx.createGain();
+    this.masterTrackGain.gain.value = 0.0;
+    this.masterTrackGain.connect(this.playFadeGain);
 
     this.userGain = this.ctx.createGain();
     this.userGain.gain.value = this.isMuted ? 0.0 : this.userVolume;
@@ -352,6 +362,9 @@ export class ProceduralAudioEngine {
   onSeek(t) {
     this.lastNoteStep = Math.floor(t * 1.5);
     this.impactTriggered = t >= 73.5;
+    if (this.sourceMode === "master") {
+      this._stopMasterSource();
+    }
     if (this.isInitialized) {
       const now = this.ctx.currentTime;
       this.seekGraceUntil = now + 0.35;
@@ -359,6 +372,55 @@ export class ProceduralAudioEngine {
       this.playFadeGain.gain.setTargetAtTime(0.0, now, 0.04);
       this.wasAudible = false;
     }
+  }
+
+  _stopMasterSource() {
+    if (this.masterSource) {
+      try { this.masterSource.stop(); } catch (_) {}
+      try { this.masterSource.disconnect(); } catch (_) {}
+      this.masterSource = null;
+    }
+    this.masterPlaying = false;
+  }
+
+  _startMasterSource(offsetSec) {
+    this._stopMasterSource();
+    if (!this.masterBuffer || !this.isInitialized) return;
+    const clamped = Math.max(0, Math.min(this.masterBuffer.duration - 0.05, offsetSec));
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.masterBuffer;
+    src.connect(this.masterTrackGain);
+    src.start(0, clamped);
+    this.masterSource = src;
+    this.masterPlaying = true;
+  }
+
+  async loadMasterFile(fileOrUrl) {
+    this.init();
+    try {
+      let arrayBuf;
+      if (typeof fileOrUrl === "string") {
+        const res = await fetch(fileOrUrl);
+        if (!res.ok) return false;
+        arrayBuf = await res.arrayBuffer();
+      } else {
+        arrayBuf = await fileOrUrl.arrayBuffer();
+      }
+      this.masterBuffer = await this.ctx.decodeAudioData(arrayBuf);
+      this.setSourceMode("master");
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  setSourceMode(mode) {
+    if (mode === "master" && !this.masterBuffer) return false;
+    this.sourceMode = mode;
+    if (mode !== "master") {
+      this._stopMasterSource();
+    }
+    return true;
   }
 
   setVolume(v) {
@@ -391,6 +453,7 @@ export class ProceduralAudioEngine {
 
     if (!isAudible) {
       this.wasAudible = false;
+      this._stopMasterSource();
       this.playFadeGain.gain.setTargetAtTime(0.0, now, 0.08);
       return;
     }
@@ -400,6 +463,23 @@ export class ProceduralAudioEngine {
       // 一時停止・シーク後の再開は 0.7秒のソフトフェードインで急上昇を防止
       this.playFadeGain.gain.setTargetAtTime(1.0, now, 0.24);
     }
+
+    if (this.sourceMode === "master" && this.masterBuffer) {
+      this.subGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this.droneGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this.noiseGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this.yPadGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this.traceGlowGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this.masterTrackGain.gain.setTargetAtTime(1.0, now, 0.08);
+      const pos = t + afterglowSec;
+      if (!this.masterPlaying && pos < this.masterBuffer.duration - 0.1) {
+        this._startMasterSource(pos);
+      }
+      return;
+    }
+
+    if (this.masterPlaying) this._stopMasterSource();
+    this.masterTrackGain.gain.setTargetAtTime(0.0, now, 0.08);
 
     const fadeIn = Math.min(1, t / 4.0);
     const tailEnv = t >= 168.0

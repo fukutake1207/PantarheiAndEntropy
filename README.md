@@ -72,5 +72,14 @@ python3 scripts/generate_audio.py
 ```
 `assets/audio/panta_rhei_ost.wav` および `assets/audio/panta_rhei_ost.mp3` が生成されます。
 
-### 3. Google Colab（500 CCU）で4K/1080p60ハイエンド映像・AI音楽を制作する
-詳細は [制作戦略ドキュメント（docs/PRODUCTION_STRATEGY.md）](docs/PRODUCTION_STRATEGY.md) を参照のうえ、`colab/` 配下のノートブックを順番にGoogle Colab（A100またはL4ランタイム推奨）で実行してください。
+### 3. Google Colab（500 CCU）で180秒 AI音楽・4K 60fpsマスター映像を制作する
+以下のボタン／URLから直接 Google Colab を開けます（まずは **Phase 3** でAI音楽を生成・厳選し、出力された `master_ost.mp3` をWeb版右下の `🎛 Synth` ボタンから読み込むのが最短です）：
+
+1. **Phase 3: AI音楽生成（180秒・3テイク厳選）＆最終合成**（約5〜10 CCU）
+   - [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/fukutake1207/PantarheiAndEntropy/blob/main/colab/03_ai_soundtrack_and_mastering.ipynb)
+2. **Phase 1: GPU 150万粒子 散逸構造シミュレーション & `.ply` メッシュ生成**（約15 CCU）
+   - [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/fukutake1207/PantarheiAndEntropy/blob/main/colab/01_gpu_vortex_simulation.ipynb)
+3. **Phase 2: Blender 4.2 Cycles (OptiX GPU) 4K 60fps レンダリング**（`PREVIEW_1080P_30FPS` ~10 CCU / `MASTER_4K_60FPS` ~140 CCU）
+   - [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/fukutake1207/PantarheiAndEntropy/blob/main/colab/02_blender_cycles_cinematic.ipynb)
+
+詳細は [制作戦略ドキュメント（docs/PRODUCTION_STRATEGY.md）](docs/PRODUCTION_STRATEGY.md) を参照してください。

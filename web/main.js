@@ -40,6 +40,8 @@ const btnRestart = document.getElementById("btn-restart");
 const btnCameraMode = document.getElementById("btn-camera-mode");
 const btnMute = document.getElementById("btn-mute");
 const volumeSlider = document.getElementById("volume-slider");
+const btnAudioSource = document.getElementById("btn-audio-source");
+const audioFileInput = document.getElementById("audio-file-input");
 const btnRecord = document.getElementById("btn-record");
 const timelineSlider = document.getElementById("timeline-slider");
 const timeDisplay = document.getElementById("time-display");
@@ -1271,6 +1273,31 @@ volumeSlider.addEventListener("input", (e) => {
     audio.toggleMute();
     btnMute.textContent = "🔊";
   }
+  wakeControls();
+});
+
+btnAudioSource.addEventListener("click", () => {
+  audio.init();
+  if (!audio.masterBuffer) {
+    audioFileInput.click();
+  } else {
+    const next = audio.sourceMode === "synth" ? "master" : "synth";
+    audio.setSourceMode(next);
+    audio.onSeek(simTime);
+    btnAudioSource.textContent = next === "master" ? "🎼 AI OST" : "🎛 Synth";
+  }
+  wakeControls();
+});
+
+audioFileInput.addEventListener("change", async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const ok = await audio.loadMasterFile(file);
+  if (ok) {
+    audio.onSeek(simTime);
+    btnAudioSource.textContent = "🎼 AI OST";
+  }
+  audioFileInput.value = "";
   wakeControls();
 });
 
