@@ -380,8 +380,126 @@ html, body {
 .metric-fill.gold { background: linear-gradient(90deg, #d97706, #fde047); }
 
 /* ============================================================
-   オートハイド・コントロールバー
+   オートハイド・コントロールバー & オーディションバー & D&D
    ============================================================ */
+#drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(3, 8, 20, 0.84);
+  backdrop-filter: blur(8px);
+  transition: opacity 0.25s ease;
+}
+
+.drop-box {
+  padding: 36px 52px;
+  border: 2px dashed rgba(56, 189, 248, 0.65);
+  border-radius: 18px;
+  text-align: center;
+  background: rgba(10, 18, 36, 0.65);
+}
+
+.drop-title {
+  font-size: 18px;
+  color: #e0f2fe;
+  margin-bottom: 10px;
+}
+
+.drop-sub {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 12px;
+  color: var(--accent-gold);
+}
+
+#audition-bar {
+  position: absolute;
+  bottom: 11.2%;
+  left: 3%;
+  right: 3%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 13px;
+  background: rgba(6, 11, 22, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 10px;
+  backdrop-filter: blur(10px);
+  z-index: 21;
+  transition: opacity 0.5s ease;
+}
+
+#audition-bar.auto-hide {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#audition-bar:hover {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
+#take-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.take-pill {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.take-pill:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #f8fafc;
+}
+
+.take-pill.active {
+  background: rgba(251, 191, 36, 0.22);
+  border-color: var(--accent-gold);
+  color: #fef3c7;
+}
+
+.take-pill.synth.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--accent-cyan);
+  color: #e0f2fe;
+}
+
+#blend-wrap {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#blend-label {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px;
+  color: var(--accent-gold);
+  min-width: 96px;
+  text-align: right;
+}
+
+#blend-slider {
+  width: 88px;
+  accent-color: var(--accent-gold);
+  cursor: pointer;
+}
+
 #controls-bar {
   position: absolute;
   bottom: 2.8%;

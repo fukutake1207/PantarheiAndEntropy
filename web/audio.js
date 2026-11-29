@@ -1,9 +1,9 @@
-// Web Audio API による大聖堂コンボリューション残響・チェロ呼吸・フェルトピアノ音響エンジン
-// （自前RMS正規化・ブリックウォールリミッター・シーク時ソフトフェード対応）
+// Web Audio API による大聖堂コンボリューション残響・マルチテイク聴き比べ・リアルタイムブレンド音響エンジン
 export class ProceduralAudioEngine {
   constructor() {
     this.ctx = null;
     this.mixBus = null;
+    this.synthBusGain = null;
     this.playFadeGain = null;
     this.userGain = null;
     this.analyser = null;
@@ -15,8 +15,10 @@ export class ProceduralAudioEngine {
     this.userVolume = 0.45;
     this.wasAudible = false;
 
-    this.sourceMode = "synth"; // "synth" | "master"
-    this.masterBuffer = null;
+    // マルチテイク管理
+    this.takes = []; // [{ name, buffer }]
+    this.activeTakeIndex = -1; // -1: Synthのみ, 0..N-1: AIテイク
+    this.aiBlend = 1.0; // 1.0 = AI 100%, 0.0 = Synth 100%
     this.masterSource = null;
     this.masterTrackGain = null;
     this.masterPlaying = false;
@@ -33,7 +35,6 @@ export class ProceduralAudioEngine {
     this.impactTriggered = false;
     this.seekGraceUntil = 0;
 
-    // Dマイナー・ペンタトニック〜リディアン拡張
     this.scaleFreqs = [293.66, 329.63, 349.23, 440.0, 523.25, 587.33, 659.25, 880.0];
   }
 
@@ -42,9 +43,11 @@ export class ProceduralAudioEngine {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AudioCtx();
 
-    // 信号経路: mixBus -> playFadeGain -> userGain -> limiter -> analyser -> destination / mediaDest
     this.mixBus = this.ctx.createGain();
     this.mixBus.gain.value = 1.0;
+
+    this.synthBusGain = this.ctx.createGain();
+    this.synthBusGain.gain.value = 1.0;
 
     this.playFadeGain = this.ctx.createGain();
     this.playFadeGain.gain.value = 0.0;
@@ -67,7 +70,8 @@ export class ProceduralAudioEngine {
     this.analyser.fftSize = 1024;
     this.analyserBuf = new Float32Array(this.analyser.fftSize);
 
-    this.mixBus.connect(this.playFadeGain);
+    this.mixBus.connect(this.synthBusGain);
+    this.synthBusGain.connect(this.playFadeGain);
     this.playFadeGain.connect(this.userGain);
     this.userGain.connect(limiter);
     limiter.connect(this.analyser);
@@ -76,10 +80,9 @@ export class ProceduralAudioEngine {
     this.mediaDest = this.ctx.createMediaStreamDestination();
     this.analyser.connect(this.mediaDest);
 
-    // 大聖堂コンボリューションリバーブ（convolver.normalize = false で自前RMS正規化）
     const reverb = this._createCathedralReverb();
     this.reverbSend = reverb.input;
-    reverb.output.connect(this.mixBus);
+    reverb.output.connect(this.synthBusGain);
 
     this._setupContinuousLayers();
     this.isInitialized = true;
@@ -127,7 +130,6 @@ export class ProceduralAudioEngine {
   }
 
   _setupContinuousLayers() {
-    // 1a. サブベース（36.71Hz：ドライのみへ接続しリバーブ濁りを防ぐ）
     this.subGain = this.ctx.createGain();
     this.subGain.gain.value = 0.0;
     const subOsc = this.ctx.createOscillator();
@@ -140,7 +142,6 @@ export class ProceduralAudioEngine {
     this.subGain.connect(this.mixBus);
     subOsc.start();
 
-    // 1b. チェロの弓引きフォルマント＋ビブラート付き中高域ドローン
     this.droneGain = this.ctx.createGain();
     this.droneGain.gain.value = 0.0;
 
@@ -185,7 +186,6 @@ export class ProceduralAudioEngine {
     this.droneGain.connect(this.mixBus);
     this.droneGain.connect(this.reverbSend);
 
-    // 2. エントロピーの川・ノイズ（Q上限4.2に抑えて共振暴走を防止）
     const bufferSize = this.ctx.sampleRate * 4;
     const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = noiseBuffer.getChannelData(0);
@@ -215,7 +215,6 @@ export class ProceduralAudioEngine {
     this.noiseGain.connect(this.reverbSend);
     noiseSrc.start();
 
-    // 3. Act II 共鳴パッド（Dmaj9）
     this.yPadGain = this.ctx.createGain();
     this.yPadGain.gain.value = 0.0;
     [146.83, 220.0, 277.18, 329.63, 369.99].forEach((freq, i) => {
@@ -236,7 +235,6 @@ export class ProceduralAudioEngine {
     this.yPadGain.connect(this.mixBus);
     this.yPadGain.connect(this.reverbSend);
 
-    // 4. Act III 共鳴の痕跡
     this.traceGlowGain = this.ctx.createGain();
     this.traceGlowGain.gain.value = 0.0;
     [146.83, 185.0, 293.66, 329.63].forEach((freq) => {
@@ -286,7 +284,7 @@ export class ProceduralAudioEngine {
     g2.connect(lp);
     lp.connect(env);
     env.connect(pan);
-    pan.connect(this.playFadeGain);
+    pan.connect(this.synthBusGain);
     pan.connect(this.reverbSend);
 
     osc1.start(now);
@@ -327,7 +325,7 @@ export class ProceduralAudioEngine {
     harmGain.connect(lp);
     lp.connect(env);
     env.connect(pan);
-    pan.connect(this.playFadeGain);
+    pan.connect(this.synthBusGain);
     pan.connect(this.reverbSend);
 
     osc.start(now);
@@ -352,26 +350,11 @@ export class ProceduralAudioEngine {
     env.gain.exponentialRampToValueAtTime(0.0001, now + 3.0);
 
     sub.connect(env);
-    env.connect(this.playFadeGain);
+    env.connect(this.synthBusGain);
     sub.start(now);
     sub.stop(now + 3.1);
 
     this._triggerGlassHarp(880.0, 0.0, 4.2, 0.10, 4000);
-  }
-
-  onSeek(t) {
-    this.lastNoteStep = Math.floor(t * 1.5);
-    this.impactTriggered = t >= 73.5;
-    if (this.sourceMode === "master") {
-      this._stopMasterSource();
-    }
-    if (this.isInitialized) {
-      const now = this.ctx.currentTime;
-      this.seekGraceUntil = now + 0.35;
-      // 再開時と同様に穏やかなソフトフェードを準備
-      this.playFadeGain.gain.setTargetAtTime(0.0, now, 0.04);
-      this.wasAudible = false;
-    }
   }
 
   _stopMasterSource() {
@@ -385,42 +368,81 @@ export class ProceduralAudioEngine {
 
   _startMasterSource(offsetSec) {
     this._stopMasterSource();
-    if (!this.masterBuffer || !this.isInitialized) return;
-    const clamped = Math.max(0, Math.min(this.masterBuffer.duration - 0.05, offsetSec));
+    const active = this.takes[this.activeTakeIndex];
+    if (!active || !active.buffer || !this.isInitialized) return;
+    const clamped = Math.max(0, Math.min(active.buffer.duration - 0.05, offsetSec));
     const src = this.ctx.createBufferSource();
-    src.buffer = this.masterBuffer;
+    src.buffer = active.buffer;
     src.connect(this.masterTrackGain);
     src.start(0, clamped);
     this.masterSource = src;
     this.masterPlaying = true;
   }
 
-  async loadMasterFile(fileOrUrl) {
+  async _registerDecodedBuffer(name, arrayBuf) {
+    const buffer = await this.ctx.decodeAudioData(arrayBuf);
+    const cleanName = name.replace(/\.[^.]+$/, "");
+    const existingIdx = this.takes.findIndex((t) => t.name === cleanName);
+    if (existingIdx >= 0) {
+      this.takes[existingIdx] = { name: cleanName, buffer };
+    } else {
+      this.takes.push({ name: cleanName, buffer });
+    }
+    this.takes.sort((a, b) => a.name.localeCompare(b.name));
+    return this.takes.findIndex((t) => t.name === cleanName);
+  }
+
+  async addTakeFromFile(file) {
     this.init();
     try {
-      let arrayBuf;
-      if (typeof fileOrUrl === "string") {
-        const res = await fetch(fileOrUrl);
-        if (!res.ok) return false;
-        arrayBuf = await res.arrayBuffer();
-      } else {
-        arrayBuf = await fileOrUrl.arrayBuffer();
-      }
-      this.masterBuffer = await this.ctx.decodeAudioData(arrayBuf);
-      this.setSourceMode("master");
-      return true;
+      const buf = await file.arrayBuffer();
+      return await this._registerDecodedBuffer(file.name, buf);
     } catch (_) {
-      return false;
+      return -1;
     }
   }
 
-  setSourceMode(mode) {
-    if (mode === "master" && !this.masterBuffer) return false;
-    this.sourceMode = mode;
-    if (mode !== "master") {
-      this._stopMasterSource();
+  async addTakeFromUrl(url, name) {
+    this.init();
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return -1;
+      const buf = await res.arrayBuffer();
+      return await this._registerDecodedBuffer(name || url.split("/").pop(), buf);
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  selectTake(index, currentTime = 0) {
+    if (index < -1 || index >= this.takes.length) return false;
+    this.activeTakeIndex = index;
+    this._stopMasterSource();
+    if (this.isInitialized && this.wasAudible && index >= 0) {
+      const now = this.ctx.currentTime;
+      this.masterTrackGain.gain.setTargetAtTime(0.0, now, 0.01);
+      this._startMasterSource(currentTime);
+      this.masterTrackGain.gain.setTargetAtTime(this.aiBlend, now + 0.02, 0.05);
     }
     return true;
+  }
+
+  setAiBlend(val) {
+    this.aiBlend = Math.max(0.0, Math.min(1.0, val));
+  }
+
+  onSeek(t) {
+    this.lastNoteStep = Math.floor(t * 1.5);
+    this.impactTriggered = t >= 73.5;
+    if (this.activeTakeIndex >= 0) {
+      this._stopMasterSource();
+    }
+    if (this.isInitialized) {
+      const now = this.ctx.currentTime;
+      this.seekGraceUntil = now + 0.35;
+      this.playFadeGain.gain.setTargetAtTime(0.0, now, 0.04);
+      this.wasAudible = false;
+    }
   }
 
   setVolume(v) {
@@ -460,26 +482,25 @@ export class ProceduralAudioEngine {
 
     if (!this.wasAudible) {
       this.wasAudible = true;
-      // 一時停止・シーク後の再開は 0.7秒のソフトフェードインで急上昇を防止
       this.playFadeGain.gain.setTargetAtTime(1.0, now, 0.24);
     }
 
-    if (this.sourceMode === "master" && this.masterBuffer) {
-      this.subGain.gain.setTargetAtTime(0.0, now, 0.08);
-      this.droneGain.gain.setTargetAtTime(0.0, now, 0.08);
-      this.noiseGain.gain.setTargetAtTime(0.0, now, 0.08);
-      this.yPadGain.gain.setTargetAtTime(0.0, now, 0.08);
-      this.traceGlowGain.gain.setTargetAtTime(0.0, now, 0.08);
-      this.masterTrackGain.gain.setTargetAtTime(1.0, now, 0.08);
+    const activeTake = this.activeTakeIndex >= 0 ? this.takes[this.activeTakeIndex] : null;
+    if (activeTake && activeTake.buffer) {
+      this.masterTrackGain.gain.setTargetAtTime(this.aiBlend, now, 0.06);
+      this.synthBusGain.gain.setTargetAtTime(1.0 - this.aiBlend, now, 0.06);
       const pos = t + afterglowSec;
-      if (!this.masterPlaying && pos < this.masterBuffer.duration - 0.1) {
+      if (!this.masterPlaying && pos < activeTake.buffer.duration - 0.1) {
         this._startMasterSource(pos);
       }
-      return;
+      if (this.aiBlend >= 0.98) {
+        return;
+      }
+    } else {
+      if (this.masterPlaying) this._stopMasterSource();
+      this.masterTrackGain.gain.setTargetAtTime(0.0, now, 0.06);
+      this.synthBusGain.gain.setTargetAtTime(1.0, now, 0.06);
     }
-
-    if (this.masterPlaying) this._stopMasterSource();
-    this.masterTrackGain.gain.setTargetAtTime(0.0, now, 0.08);
 
     const fadeIn = Math.min(1, t / 4.0);
     const tailEnv = t >= 168.0

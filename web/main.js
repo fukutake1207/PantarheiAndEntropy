@@ -30,6 +30,14 @@ const lowerCaption = document.getElementById("lower-caption");
 
 const metricsHud = document.getElementById("metrics-hud");
 const controlsBar = document.getElementById("controls-bar");
+const auditionBar = document.getElementById("audition-bar");
+const takePillsEl = document.getElementById("take-pills");
+const btnAddTakes = document.getElementById("btn-add-takes");
+const blendWrap = document.getElementById("blend-wrap");
+const blendLabel = document.getElementById("blend-label");
+const blendSlider = document.getElementById("blend-slider");
+const dropOverlay = document.getElementById("drop-overlay");
+
 const barSuniv = document.getElementById("bar-suniv");
 const barSlocal = document.getElementById("bar-slocal");
 const barMutual = document.getElementById("bar-mutual");
@@ -999,19 +1007,97 @@ function updateTypography(t) {
 
 function wakeControls() {
   controlsBar.classList.remove("auto-hide");
+  auditionBar.classList.remove("auto-hide");
   if (autoHideTimer) clearTimeout(autoHideTimer);
   if (isPlaying && !isAfterglow) {
     autoHideTimer = setTimeout(() => {
       controlsBar.classList.add("auto-hide");
+      auditionBar.classList.add("auto-hide");
     }, 2800);
   }
 }
 
 frameEl.addEventListener("mousemove", wakeControls);
-controlsBar.addEventListener("mouseenter", () => {
-  if (autoHideTimer) clearTimeout(autoHideTimer);
-  controlsBar.classList.remove("auto-hide");
+[controlsBar, auditionBar].forEach((el) => {
+  el.addEventListener("mouseenter", () => {
+    if (autoHideTimer) clearTimeout(autoHideTimer);
+    controlsBar.classList.remove("auto-hide");
+    auditionBar.classList.remove("auto-hide");
+  });
 });
+
+function renderTakePills() {
+  takePillsEl.innerHTML = "";
+
+  const synthBtn = document.createElement("button");
+  synthBtn.className = `take-pill synth${audio.activeTakeIndex === -1 ? " active" : ""}`;
+  synthBtn.textContent = "0: 🎛 Synth";
+  synthBtn.addEventListener("click", () => {
+    audio.init();
+    audio.selectTake(-1, simTime);
+    btnAudioSource.textContent = "🎛 Synth";
+    renderTakePills();
+    wakeControls();
+  });
+  takePillsEl.appendChild(synthBtn);
+
+  audio.takes.forEach((tk, idx) => {
+    const btn = document.createElement("button");
+    btn.className = `take-pill${audio.activeTakeIndex === idx ? " active" : ""}`;
+    btn.textContent = `${idx + 1}: 🎼 ${tk.name}`;
+    btn.addEventListener("click", () => {
+      audio.init();
+      audio.selectTake(idx, simTime);
+      btnAudioSource.textContent = `🎼 ${tk.name}`;
+      renderTakePills();
+      wakeControls();
+    });
+    takePillsEl.appendChild(btn);
+  });
+
+  blendWrap.classList.toggle("hidden", audio.activeTakeIndex < 0);
+}
+
+async function handleAudioFiles(fileList) {
+  const files = Array.from(fileList || []).filter((f) =>
+    f.type.startsWith("audio/") || /\.(mp3|wav|ogg|m4a)$/i.test(f.name)
+  );
+  if (!files.length) return;
+  audio.init();
+  let lastIdx = -1;
+  for (const f of files) {
+    const idx = await audio.addTakeFromFile(f);
+    if (idx >= 0) lastIdx = idx;
+  }
+  if (lastIdx >= 0) {
+    audio.selectTake(lastIdx, simTime);
+    btnAudioSource.textContent = `🎼 ${audio.takes[lastIdx].name}`;
+  }
+  renderTakePills();
+  wakeControls();
+}
+
+async function loadManifestTakes() {
+  try {
+    const res = await fetch("./takes/manifest.json", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !Array.isArray(data.takes) || !data.takes.length) return;
+    for (const fname of data.takes) {
+      await audio.addTakeFromUrl(`./takes/${fname}`, fname);
+    }
+    if (audio.takes.length > 0 && audio.activeTakeIndex === -1) {
+      audio.selectTake(0, simTime);
+      btnAudioSource.textContent = `🎼 ${audio.takes[0].name}`;
+    }
+    renderTakePills();
+  } catch (_) {
+    // ローカルtakes未配置時は何もしない
+  }
+}
+
+renderTakePills();
+loadManifestTakes();
 
 function updateSimulation(t, wallDt) {
   const slowDip = smoothstep(54.0, 60.0, t) * (1.0 - smoothstep(73.0, 79.0, t));
@@ -1214,6 +1300,7 @@ function resetAndPlay() {
 btnStart.addEventListener("click", () => {
   introOverlay.classList.remove("active");
   controlsBar.classList.remove("hidden");
+  auditionBar.classList.remove("hidden");
   resetAndPlay();
 });
 
@@ -1278,27 +1365,76 @@ volumeSlider.addEventListener("input", (e) => {
 
 btnAudioSource.addEventListener("click", () => {
   audio.init();
-  if (!audio.masterBuffer) {
+  if (audio.takes.length === 0) {
     audioFileInput.click();
   } else {
-    const next = audio.sourceMode === "synth" ? "master" : "synth";
-    audio.setSourceMode(next);
-    audio.onSeek(simTime);
-    btnAudioSource.textContent = next === "master" ? "🎼 AI OST" : "🎛 Synth";
+    const nextIdx = audio.activeTakeIndex + 1 >= audio.takes.length ? -1 : audio.activeTakeIndex + 1;
+    audio.selectTake(nextIdx, simTime);
+    btnAudioSource.textContent = nextIdx >= 0 ? `🎼 ${audio.takes[nextIdx].name}` : "🎛 Synth";
+    renderTakePills();
   }
   wakeControls();
 });
 
+btnAddTakes.addEventListener("click", () => {
+  audio.init();
+  audioFileInput.click();
+});
+
 audioFileInput.addEventListener("change", async (e) => {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  const ok = await audio.loadMasterFile(file);
-  if (ok) {
-    audio.onSeek(simTime);
-    btnAudioSource.textContent = "🎼 AI OST";
-  }
+  await handleAudioFiles(e.target.files);
   audioFileInput.value = "";
+});
+
+blendSlider.addEventListener("input", (e) => {
+  const v = parseFloat(e.target.value);
+  audio.setAiBlend(v);
+  const aiPct = Math.round(v * 100);
+  const synPct = 100 - aiPct;
+  blendLabel.textContent = synPct === 0 ? "AI 100%" : `AI ${aiPct}% + Syn ${synPct}%`;
   wakeControls();
+});
+
+// ドラッグ＆ドロップ読込
+let dragCounter = 0;
+frameEl.addEventListener("dragenter", (e) => {
+  e.preventDefault();
+  dragCounter++;
+  dropOverlay.classList.remove("hidden");
+});
+frameEl.addEventListener("dragover", (e) => {
+  e.preventDefault();
+});
+frameEl.addEventListener("dragleave", () => {
+  dragCounter = Math.max(0, dragCounter - 1);
+  if (dragCounter === 0) dropOverlay.classList.add("hidden");
+});
+frameEl.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  dragCounter = 0;
+  dropOverlay.classList.add("hidden");
+  if (e.dataTransfer && e.dataTransfer.files) {
+    await handleAudioFiles(e.dataTransfer.files);
+  }
+});
+
+// キーボードショートカット: 0=Synth, 1..9=Take1..9, Space=再生/一時停止
+window.addEventListener("keydown", (e) => {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+  if (e.code === "Space") {
+    e.preventDefault();
+    btnPlayPause.click();
+  } else if (e.key >= "0" && e.key <= "9") {
+    const num = parseInt(e.key, 10);
+    const targetIdx = num === 0 ? -1 : num - 1;
+    if (targetIdx === -1 || targetIdx < audio.takes.length) {
+      audio.init();
+      audio.selectTake(targetIdx, simTime);
+      btnAudioSource.textContent = targetIdx >= 0 ? `🎼 ${audio.takes[targetIdx].name}` : "🎛 Synth";
+      renderTakePills();
+      wakeControls();
+    }
+  }
 });
 
 btnRecord.addEventListener("click", () => {

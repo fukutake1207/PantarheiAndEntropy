@@ -11,8 +11,11 @@ renders/
 *.blend1
 *.wav
 
-# 音響（軽量プレビューMP3のみ管理し、無圧縮WAVは除外）
+# 音響（軽量プレビューMP3のみ管理し、無圧縮WAVや試聴用テイク音源は除外）
 !assets/audio/panta_rhei_ost.mp3
+web/takes/*.mp3
+web/takes/*.wav
+web/takes/*.ogg
 
 # Python / Jupyter
 __pycache__/
